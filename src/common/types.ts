@@ -103,7 +103,8 @@ export interface AppOptions {
 }
 export interface FocusView { target: THREE.Vector3; zoom?: number; dist?: number; pos?: THREE.Vector3 }
 export interface HomeView { target: THREE.Vector3; pos: THREE.Vector3; zoom: number }
-export interface RobotHit { id: number; canDrive: boolean }
+/** What a right-click hit: a factory transport robot or an office car. label titles the menu; why says why Drive is off (canDrive false). */
+export interface RobotHit { id: number; canDrive: boolean; label?: string; why?: string }
 /** What a scene's build function returns to the stage. */
 export interface SceneApi {
   sync(state: DashState, events: DashEvent[], deltas: Map<string, AgentDelta>, initial: boolean): void;
