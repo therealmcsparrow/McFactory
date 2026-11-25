@@ -105,8 +105,35 @@
   const stopBtn = h('button', { class: 'cb-btn bad', type: 'button', text: 'Stop', 'aria-label': 'Stop this session', onclick: () => stop() });
   const head = h('div', { class: 'chat-head', 'data-s': 'idle' }, headDot, headTxt, headSkip, headCost, stopBtn);
   const logEl = h('div', { class: 'chat-log', role: 'log', 'aria-live': 'polite', 'aria-relevant': 'additions', 'aria-label': 'Chat log', tabindex: '0' });
+  // a form waiting for an answer (a permission prompt, a question) opens as a modal in the middle of the screen, not inside the panel. Later (or
+  // Esc, or a click beside it) puts it away until the requests change; the panel then shows a button that brings it back
+  let nModal = 0;
+  function askModal(title: string, body: HTMLElement, err: HTMLElement) {
+    const tid = 'chat-modal-t' + ++nModal, sub = h('p', { class: 'cm-sub' });
+    const laterBtn = h('button', { class: 'cb-btn', type: 'button', text: 'Later', 'aria-label': 'Answer later: close this window' });
+    const dlg = h('dialog', { class: 'cn chat-modal', 'aria-labelledby': tid },
+      h('div', { class: 'cn-box' }, h('h2', { id: tid, text: title }), sub, body, err, h('div', { class: 'cm-act' }, laterBtn)));
+    document.body.append(dlg);
+    const reopen = h('button', { class: 'cb-btn chat-reopen', type: 'button', text: 'Answer the request', hidden: true });
+    let key = '', shelved = '', subT = '';
+    const put = () => { shelved = key; if (dlg.open) dlg.close(); reopen.hidden = !key; };
+    laterBtn.addEventListener('click', put);
+    dlg.addEventListener('cancel', e => { e.preventDefault(); put(); });
+    dlg.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); }); // Esc closes the window only, not the card behind it too
+    dlg.addEventListener('click', e => { if (e.target === dlg) put(); });
+    /** k: the waiting requests ('' for none); on: their chat is the one showing. */
+    function sync(k: string, on: boolean, subtitle = subT) {
+      key = on ? k : ''; subT = subtitle; sub.textContent = subtitle; sub.hidden = !subtitle; if (!key) shelved = '';
+      if (!key || shelved === key) { if (dlg.open) dlg.close(); reopen.hidden = !key; return; }
+      reopen.hidden = true; if (!dlg.open) dlg.showModal();
+    }
+    reopen.addEventListener('click', () => { shelved = ''; sync(key, true); });
+    return { reopen, sync, get open() { return dlg.open; } };
+  }
   const pendEl = h('div', { class: 'chat-pend', 'aria-label': 'Requests waiting for you' });
   const errEl = h('div', { class: 'chat-err', role: 'alert' });
+  const pendErr = h('div', { class: 'chat-err', role: 'alert' });
+  const pendModal = askModal('Needs you', pendEl, pendErr);
   const input = h('textarea', { rows: 1, 'aria-label': 'Message to the session', placeholder: 'Message, Enter to send, Shift+Enter for a new line', spellcheck: 'false' });
   const sendBtn = h('button', { class: 'cb-btn pri', type: 'button', text: 'Send', onclick: () => send() });
   // slash command list: shown while the message is a lone "/word"; a combobox over the textarea
@@ -158,7 +185,7 @@
   const confirmEl = h('div', { class: 'chat-confirm', role: 'group', 'aria-label': 'Confirm close', hidden: true }, confirmTxt, confirmYes, confirmNo);
   const rcHint = h('div', { class: 'chat-rc-hint', hidden: true });
   const actsEl = h('div', { class: 'chat-sacts' }, rcOpenBtn, rcGoBtn, closeBtn, dismissBtn);
-  const panel = h('section', { id: 'chat', class: 'chat', 'aria-label': 'Session chat', hidden: true }, head, actsEl, confirmEl, rcHint, logEl, pendEl, errEl, form, nowWrap, noteEl);
+  const panel = h('section', { id: 'chat', class: 'chat', 'aria-label': 'Session chat', hidden: true }, head, actsEl, confirmEl, rcHint, logEl, pendModal.reopen, errEl, form, nowWrap, noteEl);
   detailEl?.append(panel);
   input.addEventListener('keydown', e => {
     if (!cmdList.hidden && !e.isComposing) {
@@ -176,10 +203,10 @@
   let focusOnReady = false;
   function closeStream() { if (cur && cur.es) cur.es.close(); cur = null; }
   function showFor(id: string | null, mode: ChatMode = 'owned') {
-    if (!id) { panel.hidden = true; detailEl?.classList.remove('has-chat'); closeStream(); return; }
+    if (!id) { panel.hidden = true; detailEl?.classList.remove('has-chat'); closeStream(); pendModal.sync('', false); return; }
     panel.hidden = false; detailEl?.classList.add('has-chat');
     if (cur && cur.id === id && cur.mode === mode) { maybeFocus(); return; }
-    closeStream(); logEl.replaceChildren(); pendEl.replaceChildren(); errEl.textContent = ''; cmdClose();
+    closeStream(); logEl.replaceChildren(); pendEl.replaceChildren(); pendModal.sync('', false); errEl.textContent = ''; pendErr.textContent = ''; cmdClose();
     const peer = mode === 'peer', agent = mode === 'agent'; // agent: read-only, nothing to send, stop or answer
     stopBtn.hidden = peer || agent; stopBtn.disabled = false; nowWrap.hidden = !peer; form.hidden = agent; nowCb.checked = false; noteEl.textContent = NOTE[mode]; headCost.textContent = ''; headSkip.hidden = true;
     panel.setAttribute('aria-label', agent ? 'Subagent screen (read-only)' : 'Session chat'); logEl.setAttribute('aria-label', agent ? 'Subagent screen log' : 'Chat log');
@@ -259,7 +286,8 @@
     dismissBtn.hidden = !!m.alive; actsEl.hidden = dismissBtn.hidden;
     input.placeholder = 'Message, Enter to send, Shift+Enter for a new line';
     const key = m.pending!.map(r => r.request_id).join(',');
-    if (key !== cur!.pendKey) { cur!.pendKey = key; pendEl.replaceChildren(...m.pending!.map(renderPending)); }
+    if (key !== cur!.pendKey) { cur!.pendKey = key; pendEl.replaceChildren(...m.pending!.map(renderPending)); pendErr.textContent = ''; }
+    pendModal.sync(m.alive ? key : '', !panel.hidden, (owned.get(cur!.id)?.task.title || '') as string);
   }
   async function send() {
     const text = input.value.trim(); if (!text || !cur || sendBtn.disabled) return;
@@ -291,9 +319,9 @@
   }
   let wantRc: { id: string; at: number } | null = null;
   async function answer(r: ChatRequest, body: AnswerBody, btns: HTMLButtonElement[]) {
-    errEl.textContent = ''; btns.forEach(b => { b.disabled = true; });
-    try { await post(`/api/chat/${encodeURIComponent(cur!.id)}/answer`, Object.assign({ request_id: r.request_id }, body)); input.focus(); }
-    catch (e) { errEl.textContent = (e as Error).message; btns.forEach(b => { b.disabled = false; }); }
+    pendErr.textContent = ''; btns.forEach(b => { b.disabled = true; });
+    try { await post(`/api/chat/${encodeURIComponent(cur!.id)}/answer`, Object.assign({ request_id: r.request_id }, body)); if (!pendModal.open) input.focus(); }
+    catch (e) { pendErr.textContent = (e as Error).message; btns.forEach(b => { b.disabled = false; }); }
   }
 
   function renderPending(r: ChatRequest) {
@@ -352,15 +380,16 @@
   let sessTasks = new Set<string>(); // taskIds of every session the dashboard did not start (open or closed): the panel shows them, closed ones offer Remote Control and Dismiss
   const extErr = h('div', { class: 'chat-err', role: 'alert' });
   const extPend = h('div', { class: 'chat-pend', 'aria-label': 'Prompts waiting for you' });
+  const extModal = askModal('Needs you', extPend, extErr);
   const extPanel = h('section', { id: 'ext-prompt', class: 'chat ext', 'aria-label': 'Prompt waiting for you', hidden: true },
     h('div', { class: 'chat-head', 'data-s': 'ask' }, h('i', { class: 'dot' }), h('span', { class: 'grow2', text: 'Needs you' })),
-    extPend, extErr,
+    extModal.reopen,
     h('div', { class: 'chat-note', text: 'Terminal or desktop session. A permission prompt can also be answered there (the first answer wins); a question waits here until you answer it.' }));
   detailEl?.append(extPanel);
   let ecur: ExtCur | null = null; // {id, es, key}
   function closeExt() { if (ecur && ecur.es) ecur.es.close(); ecur = null; }
   function showExt(id: string | null) {
-    if (!id) { extPanel.hidden = true; if (!cur) detailEl?.classList.remove('has-chat'); closeExt(); return; }
+    if (!id) { extPanel.hidden = true; if (!cur) detailEl?.classList.remove('has-chat'); closeExt(); extModal.sync('', false); return; }
     extPanel.hidden = false; detailEl?.classList.add('has-chat');
     if (ecur && ecur.id === id) return;
     closeExt(); extPend.replaceChildren(); extErr.textContent = '';
@@ -372,6 +401,7 @@
       extPend.replaceChildren(...d.pending.map(p => { const r = { request_id: p.id, tool_name: p.tool_name, display_name: p.tool_name, description: '', summary: p.summary, preview: '', questions: p.questions };
         return p.kind === 'ask' ? renderAsk(r, answerExt) : renderPerm(r, answerExt, true); }));
       if (!d.pending.length) extPanel.hidden = true; else { extPanel.hidden = false; detailEl?.classList.add('has-chat'); }
+      extModal.sync(key, true, 'Terminal or desktop session: a permission prompt can also be answered there (the first answer wins)');
     });
     es.onerror = () => { if (ecur === c && es.readyState === 2) extErr.textContent = 'Prompt stream closed.'; };
   }
