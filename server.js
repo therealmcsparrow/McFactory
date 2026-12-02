@@ -47,8 +47,9 @@ const MAX_HOURS = 24 * 31;
 const HOOK_ON = !argv.includes('--no-hook');                                   // --no-hook: hook endpoints answer empty at once
 const HOOK_ASK = !argv.includes('--no-ask-hook') && process.env.AICO_DASH_ASK !== '0'; // AskUserQuestion via PreToolUse: held only while a dashboard panel shows that session
 const HOOK_TIMEOUT_S = 300, HOOK_HOLD_MS = +process.env.AICO_DASH_HOLD_MS || 280e3;                              // permission hook: settings timeout, and when we give up first (empty 200)
-// question hook: held until answered in the dashboard, so its settings timeout is long (24 h); we let go just before it
-const ASK_TIMEOUT_S = 86400, ASK_HOLD_MS = +process.env.AICO_DASH_ASK_HOLD_MS || (ASK_TIMEOUT_S - 60) * 1000;
+// question hook: held for the user setting "Question hold (seconds)" (default 60), then released so the terminal shows the form;
+// its settings timeout stays long (24 h) so a hook is never cut off by Claude Code first. The card stays on as a mirror.
+const ASK_TIMEOUT_S = 86400, ASK_HOLD_DEFAULT_S = 60, ASK_HOLD_MAX_S = 3600, ASK_MIRROR_MS = ASK_HOLD_MAX_S * 1000;
 const HOOK_URL_RE = /^http:\/\/127\.0\.0\.1:\d+\/hook\/(permission|pretool)$/;  // marks entries that are ours
 function hookCli() {
   const install = argv.includes('--install-hook');
@@ -108,6 +109,22 @@ function saveDismissed() {
   for (const [k, v] of dismissed) if (v < cut) dismissed.delete(k);
   while (dismissed.size > DISMISS_MAX) dismissed.delete(dismissed.keys().next().value);
   try { const tmp = DISMISS_FILE + '.aico-tmp'; fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(dismissed))); fs.renameSync(tmp, DISMISS_FILE); } catch { }
+}
+// Server-side user settings (the hook reads them live, so they live here and not in the browser): mcfactory-settings.json.
+const USER_SETTINGS_FILE = path.join(CLAUDE_DIR, 'mcfactory-settings.json');
+const fitAskHold = v => { const n = typeof v === 'string' && v.trim() !== '' ? +v : v; return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= ASK_HOLD_MAX_S ? n : ASK_HOLD_DEFAULT_S; };
+function readUserSettings() { try { const o = JSON.parse(fs.readFileSync(USER_SETTINGS_FILE, 'utf8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } }
+function userSettings() { return { askHoldSec: fitAskHold(readUserSettings().askHoldSec) }; }
+function saveUserSettings(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpErr(400, 'body must be an object');
+  const cur = readUserSettings();
+  if ('askHoldSec' in b) {
+    const n = typeof b.askHoldSec === 'string' && b.askHoldSec.trim() !== '' ? +b.askHoldSec : b.askHoldSec;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > ASK_HOLD_MAX_S) throw new HttpErr(400, 'askHoldSec must be a whole number from 0 to ' + ASK_HOLD_MAX_S);
+    cur.askHoldSec = n;
+  }
+  const tmp = USER_SETTINGS_FILE + '.aico-tmp'; fs.writeFileSync(tmp, JSON.stringify(cur)); fs.renameSync(tmp, USER_SETTINGS_FILE);
+  return userSettings();
 }
 const SL_OFF = argv.includes('--no-statusline');
 const WIN_RE = /^[a-z0-9_]{1,40}$/;
@@ -1033,7 +1050,7 @@ function cleanQuestions(qs) {
 }
 function extMeta(sid) {
   const m = ext.get(sid);
-  return { pending: m ? [...m.values()].map(p => ({ id: p.id, kind: p.kind, tool_name: p.tool_name, summary: p.summary, ts: p.ts, questions: p.kind === 'ask' ? p.questions : null })) : [] };
+  return { pending: m ? [...m.values()].map(p => ({ id: p.id, kind: p.kind, tool_name: p.tool_name, summary: p.summary, ts: p.ts, questions: p.kind === 'ask' ? p.questions : null, released: !!p.released })) : [] };
 }
 function extTouch(sid) { version++; const ls = extListeners.get(sid); if (ls) for (const r of ls) sse(r, 'meta', extMeta(sid)); }
 function extFinish(p, out) { // out = hook JSON, or null for "no decision"
@@ -1052,19 +1069,28 @@ function extSweep() { // called every pump (1s): release prompts the terminal al
   if (!ext.size || process.env.AICO_DASH_NO_SWEEP) return; // NO_SWEEP: tests only
   const now = Date.now();
   for (const [sid, m] of [...ext]) for (const p of [...m.values()]) {
-    const age = now - p.ts; if (age < EXT_GRACE) continue;
+    const age = now - (p.relAt || p.ts); if (age < EXT_GRACE) continue;
     const ls = live && live.get(sid);
     if (live !== null && !ls) { extFinish(p, null); continue; }                 // the Claude process is gone
-    if (p.kind === 'ask') continue;                                             // only the dashboard can answer a held question
+    if (p.kind === 'ask' && !p.released) continue;                              // a held question: only the dashboard can answer it
     if (p.base === null) p.base = sessionLines(sid);
     if (ls && ls.status === 'waiting') p.sawWaiting = true;
     else if (ls && p.sawWaiting) { extFinish(p, null); continue; }              // was waiting, now busy/idle: answered elsewhere
     if (sessionLines(sid) > p.base) extFinish(p, null);                          // transcript moved on (tool result, new prompt)
   }
 }
+function extRelease(p) { // hold time over: hand the question to the terminal (empty 200 = no decision), keep the card as a read-only mirror
+  if (p.done || p.released) return;
+  clearTimeout(p.timer); p.released = true; p.relAt = Date.now(); p.base = sessionLines(p.sid); p.sawWaiting = false;
+  const res = p.res;
+  if (!res.writableEnded && !res.destroyed) { try { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(''); } catch { } }
+  p.timer = setTimeout(() => extFinish(p, null), ASK_MIRROR_MS); // a mirror nobody settles does not live forever
+  extTouch(p.sid);
+}
 function extAnswer(sid, b) {
   const m = ext.get(sid), p = m && m.get(String(b.id || ''));
   if (!p) throw new HttpErr(404, 'no such pending prompt (already answered elsewhere?)');
+  if (p.released) throw new HttpErr(409, 'This question is now shown in the terminal: answer it there.');
   let out;
   if (b.behavior !== 'allow' && b.behavior !== 'deny') throw new HttpErr(400, 'behavior must be allow or deny');
   const msg = clip(typeof b.message === 'string' && b.message.trim() ? b.message : 'Denied from the dashboard', 500);
@@ -1092,10 +1118,11 @@ async function hookRoute(req, res, u) {
     const p = { id: crypto.randomBytes(8).toString('hex'), sid, kind, tool_name: clip(tool, 100), summary: kind === 'ask' ? clip(questions[0].question, 200) : extSummary(tool, input),
       questions, input: null, ts: Date.now(), res, timer: null, done: false, base: null, sawWaiting: false };
     if (kind === 'ask') p.input = input; // the full input is needed to echo updatedInput; never sent to the browser
-    p.timer = setTimeout(() => extFinish(p, null), kind === 'ask' ? ASK_HOLD_MS : HOOK_HOLD_MS);
-    res.on('close', () => extFinish(p, null));  // hook gone (claude exited / hook timed out): drop the card
+    const holdMs = kind === 'ask' ? userSettings().askHoldSec * 1000 : HOOK_HOLD_MS; // read live: a changed setting applies to the next question
+    p.timer = setTimeout(() => kind === 'ask' ? extRelease(p) : extFinish(p, null), holdMs);
+    res.on('close', () => { if (!p.released) extFinish(p, null); });  // hook gone (claude exited / hook timed out): drop the card; a released mirror stays until the session moves on
     let m = ext.get(sid); if (!m) ext.set(sid, m = new Map()); m.set(p.id, p);
-    extTouch(sid);
+    if (kind === 'ask' && holdMs <= 0) extRelease(p); else extTouch(sid);
   } catch (e) {
     if (e instanceof HttpErr) return sendJson(res, e.code, { error: e.message });
     console.error('hook error', e); return empty();
@@ -1441,6 +1468,14 @@ const server = http.createServer((req, res) => {
     if (!tokenOk(req.headers['x-chat-token'])) return sendJson(res, 403, { error: 'bad token' });
     try { return sendJson(res, 200, listDirs(u.searchParams.get('path') || '')); }
     catch (e) { return sendJson(res, e instanceof HttpErr ? e.code : 500, { error: e instanceof HttpErr ? e.message : 'cannot read that folder' }); }
+  }
+  if (u.pathname === '/api/settings') {
+    if (!tokenOk(req.headers['x-chat-token'])) return sendJson(res, 403, { error: 'bad token' });
+    if (req.method === 'GET') return sendJson(res, 200, userSettings());
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'GET or POST only' });
+    readJson(req).then(b => sendJson(res, 200, saveUserSettings(b)))
+      .catch(e => sendJson(res, e instanceof HttpErr ? e.code : 500, { error: e instanceof HttpErr ? e.message : 'internal error' }));
+    return;
   }
   if (u.pathname === '/api/refresh') {
     // hard refresh of the data (not the page): rescan the folders and session files now, re-push every stream

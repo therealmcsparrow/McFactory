@@ -14,7 +14,7 @@
   /** A permission or question request waiting for an answer (server.js metaOf pending; ext prompts are mapped to this shape). */
   interface ChatRequest { request_id: string; tool_name: string; display_name: string; description: string; summary: string; preview: string; questions: ChatQuestion[] | null }
   /** A prompt of a terminal/desktop session (server.js extMeta). */
-  interface ExtRequest { id: string; kind: 'ask' | (string & {}); tool_name: string; summary: string; questions: ChatQuestion[] | null }
+  interface ExtRequest { id: string; kind: 'ask' | (string & {}); tool_name: string; summary: string; questions: ChatQuestion[] | null; released?: boolean }
   /** Stream meta. owned: server.js metaOf; peer: {live, canSend, status}; agent: {role, label, status, sessionId}. */
   interface ChatMeta {
     alive?: boolean; busy?: boolean; cost?: number; skipPermissions?: boolean; commands?: string[] | null; pending?: ChatRequest[];
@@ -373,6 +373,14 @@
       h('h4', null, 'Question'), groups.map(g => g.fs), h('div', { class: 'cq-act' }, submit, skip));
   }
 
+  // A question whose hold time ran out: the terminal shows the form now, so this card is a read-only mirror (no answer buttons)
+  function renderMirror(r: ChatRequest) {
+    return h('div', { class: 'cq cq-mirror', role: 'group', 'aria-label': 'Question from Claude, shown in the terminal' },
+      h('h4', null, 'Question'), h('p', { text: 'Answer in the terminal. This card clears when the session moves on.' }),
+      r.questions!.map(q => h('fieldset', null, h('legend', null, q.header ? h('span', { class: 'hd', text: q.header }) : null, q.question, q.multiSelect ? h('span', { class: 'mu', text: 'pick any' }) : null),
+        h('ul', { class: 'cq-ro' }, (q.options || []).map(o => h('li', null, h('span', { class: 'l', text: o.label }), o.description ? h('span', { class: 'd', text: ' ' + o.description }) : null))))));
+  }
+
   // ───────── terminal/desktop sessions with a prompt the dashboard can answer through the global hook (server.js /api/ext/*)
   // The terminal shows the same prompt: first answer wins. Only tool name + a short summary come from the server.
   let extTasks = new Map<string, Task>(); // taskId -> task with t.ext.pending > 0 (never owned sessions)
@@ -384,7 +392,7 @@
   const extPanel = h('section', { id: 'ext-prompt', class: 'chat ext', 'aria-label': 'Prompt waiting for you', hidden: true },
     h('div', { class: 'chat-head', 'data-s': 'ask' }, h('i', { class: 'dot' }), h('span', { class: 'grow2', text: 'Needs you' })),
     extModal.reopen,
-    h('div', { class: 'chat-note', text: 'Terminal or desktop session. A permission prompt can also be answered there (the first answer wins); a question waits here until you answer it.' }));
+    h('div', { class: 'chat-note', text: 'Terminal or desktop session. A permission prompt can also be answered there (the first answer wins); a question waits here for the hold time (Settings), then the terminal shows it too.' }));
   detailEl?.append(extPanel);
   let ecur: ExtCur | null = null; // {id, es, key}
   function closeExt() { if (ecur && ecur.es) ecur.es.close(); ecur = null; }
@@ -396,10 +404,10 @@
     const c: ExtCur = ecur = { id, es: null, key: '' };
     const es = c.es = new EventSource(`/api/ext/${encodeURIComponent(id)}/stream?token=${encodeURIComponent(TOKEN)}`);
     es.addEventListener('meta', e => {
-      if (ecur !== c) return; const d: { pending: ExtRequest[] } = JSON.parse(e.data), key = d.pending.map(r => r.id).join(',');
+      if (ecur !== c) return; const d: { pending: ExtRequest[] } = JSON.parse(e.data), key = d.pending.map(r => r.id + (r.released ? '*' : '')).join(',');
       if (key === c.key) return; c.key = key;
       extPend.replaceChildren(...d.pending.map(p => { const r = { request_id: p.id, tool_name: p.tool_name, display_name: p.tool_name, description: '', summary: p.summary, preview: '', questions: p.questions };
-        return p.kind === 'ask' ? renderAsk(r, answerExt) : renderPerm(r, answerExt, true); }));
+        return p.kind === 'ask' ? (p.released ? renderMirror(r) : renderAsk(r, answerExt)) : renderPerm(r, answerExt, true); }));
       if (!d.pending.length) extPanel.hidden = true; else { extPanel.hidden = false; detailEl?.classList.add('has-chat'); }
       extModal.sync(key, true, 'Terminal or desktop session: a permission prompt can also be answered there (the first answer wins)');
     });

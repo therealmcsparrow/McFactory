@@ -2,6 +2,13 @@
 
 All notable changes to this project are listed here.
 
+## Unreleased
+
+### Changed
+
+-   Questions (AskUserQuestion) are held in the dashboard for a limited time, so the terminal shows them too. A new **Question hold (seconds)** setting (Settings, General; 0 to 3600, 60 by default) sets how long. Answer inside that time and the terminal never shows it. When it runs out the question goes to the terminal and the dashboard card stays as a read-only mirror ("Answer in the terminal") until the session moves on. 0 = the terminal asks at once and the dashboard only mirrors. The setting is stored on the server (`mcfactory-settings.json`, `GET/POST /api/settings`) and read live, no restart. Before, a question was held until answered in the dashboard and the terminal showed nothing.
+-   `AICO_DASH_ASK_HOLD_MS` is gone; use the setting. A mirrored card's answer endpoint returns 409.
+
 ## 0.1.13 - 2026-12-02
 
 ### Added

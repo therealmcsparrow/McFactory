@@ -76,8 +76,9 @@ A PreToolUse hook runs before the tool, so the terminal shows its own question o
 
 - No dashboard open: the hook answers empty at once and the terminal asks as usual. Nothing waits.
 - A dashboard is open: the blue **Question for you** alert shows. Click it to open that session's panel with the form. The panel does not need to be open when Claude asks.
-- The question then waits in the dashboard until you answer or skip it there. Closing the panel or the page does not send it back; it is still there when you open the dashboard again. Meanwhile the terminal and claude.ai show nothing.
-- It clears without an answer only when Claude Code drops it: you press Esc in the terminal, or the Claude process ends.
+- The question then waits in the dashboard for the **Question hold (seconds)** setting (Settings dialog, General; default 60, 0 to 3600). Answer or skip it there inside that time and the terminal never shows it. Closing the panel or the page does not send it back early. The setting is saved on this computer and read for every new question, so a change needs no restart.
+- When the time runs out unanswered, the server lets the hook go and the terminal shows the form. The card in the dashboard stays as a read-only mirror ("Answer in the terminal"; there are no answer buttons, and the answer endpoint returns 409). It clears when the session moves on (you answered in the terminal, or the transcript grew), when you press Esc, or when the Claude process ends.
+- Set it to 0 and the terminal asks at once; the dashboard only mirrors it.
 - The question hook's timeout is 86400 seconds (24 hours). Claude Code enforces this timeout, so `--install-hook` writes it. A hook installed before 0.1.7 has 300 seconds: run `node server.js --install-hook` again and restart the session, or the question goes back to the terminal after 5 minutes.
 
 The server has this on by default. `node server.js --no-ask-hook` (or `AICO_DASH_ASK=0`) turns it off: every question is then answered in the terminal only.

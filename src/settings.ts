@@ -50,13 +50,19 @@ document.addEventListener('DOMContentLoaded', () => {
       ['shopWalkers', 'Shoppers on foot, at most', 0, 30], ['shopCars', 'Shop vehicles (cars and motorcycles), at most', 0, 20], ['dogWalkers', 'Dog walkers, at most', 0, 20], ['kids', 'Kids in the park, at most', 0, 16]]],
     ['dunes', 'Dunes', [['townsfolk', 'Townsfolk in town, at most', 0, 40], ['port', 'Spaceport traffic'], ['flybys', 'Ship flybys'], ['duels', 'Blade duels'], ['abductions', 'Saucer abductions']]]];
   const mine = GROUPS.filter(g => g[0] === view); // only the open view's settings
+  // "General": settings the server keeps (server.js /api/settings, mcfactory-settings.json), shown in every view. The hook reads it live.
+  const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="chat-token"]')?.content || '';
+  const ASK_MAX = 3600;
   const SHOPN = ['shopWalkers', 'shopCars']; // the sliders that go with the shops toggle
   const row = (r: Row) => r.length === 2 ? `<label class="cf-t"><input type="checkbox" data-k="${r[0]}"><span>${r[1]}</span></label>`
     : `<div class="cf-n"><label for="cf-${r[0]}">${r[1]}</label><output id="cf-${r[0]}-v" for="cf-${r[0]}" aria-hidden="true"></output>`
       + `<input type="range" id="cf-${r[0]}" data-n="${r[0]}" min="${r[2]}" max="${r[3]}" step="1"></div>`;
   const dlg = document.createElement('dialog'); dlg.className = 'cf'; dlg.setAttribute('aria-labelledby', 'cf-title');
   dlg.innerHTML = '<div class="cf-box"><div class="cf-head"><h2 id="cf-title">Settings</h2><button type="button" class="us-x cf-x" aria-label="Close settings"></button></div>'
-    + '<p class="cf-note">Fun elements. Changes apply at once and are saved in this browser only.</p>'
+    + '<fieldset class="cf-grp" data-view="general"><legend>General</legend><div class="cf-n"><label for="cf-askHold">Question hold (seconds)</label>'
+    + `<input type="number" id="cf-askHold" min="0" max="${ASK_MAX}" step="1" inputmode="numeric" aria-describedby="cf-askHold-h"></div>`
+    + '<p class="cf-note" id="cf-askHold-h">How long a question from a terminal or desktop session waits here before the terminal shows it too. 0 = the terminal asks at once and this page only mirrors it. Saved on this computer.</p></fieldset>'
+    + '<p class="cf-note">Fun elements below. Changes apply at once and are saved in this browser only.</p>'
     + (mine.length ? mine.map(([v, name, items]) => `<fieldset class="cf-grp" data-view="${v}"><legend>${name}</legend>`
       + items.map(row).join('') + '</fieldset>').join('') : '<p class="cf-note cf-none">This view has no settings yet.</p>')
     + '</div>';
@@ -67,11 +73,19 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const b of boxes) b.addEventListener('change', () => F.set(b.dataset.k!, b.checked));
   for (const n of nums) n.addEventListener('input', () => { show(n); F.set(n.dataset.n as FunNumKey, +n.value); });
   F.on(sync);
+  const hold = dlg.querySelector<HTMLInputElement>('#cf-askHold')!, holdErr = document.createElement('div'); holdErr.className = 'cf-note'; holdErr.setAttribute('role', 'alert'); hold.parentElement!.after(holdErr);
+  const holdLoad = () => fetch('/api/settings', { headers: { 'x-chat-token': TOKEN } }).then(r => r.json()).then(o => { if (typeof o.askHoldSec === 'number') hold.value = String(o.askHoldSec); }).catch(() => { });
+  hold.addEventListener('change', () => {
+    const n = hold.value.trim() === '' ? NaN : +hold.value; holdErr.textContent = '';
+    if (!Number.isInteger(n) || n < 0 || n > ASK_MAX) { holdErr.textContent = `Whole seconds from 0 to ${ASK_MAX}.`; return; }
+    fetch('/api/settings', { method: 'POST', headers: { 'x-chat-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ askHoldSec: n }) })
+      .then(r => r.json().then(o => { if (!r.ok) throw new Error(o.error || 'Could not save'); })).catch(e => { holdErr.textContent = (e as Error).message; });
+  });
   const btn = document.createElement('button');
   btn.id = 'settings-open'; btn.type = 'button'; btn.className = 'chat-new chat-ref'; btn.title = 'Settings: fun elements'; btn.setAttribute('aria-haspopup', 'dialog');
   btn.innerHTML = '<span aria-hidden="true"><svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3h9M1.5 9h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/><circle cx="4" cy="3" r="1.6" fill="var(--color-raise)" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="9" r="1.6" fill="var(--color-raise)" stroke="currentColor" stroke-width="1.3"/></svg></span><span class="lbl">Settings</span>';
   const acts = document.querySelector('.chat-acts'); (acts || document.querySelector('#win')?.parentNode || document.body).append(btn);
-  btn.addEventListener('click', () => { sync(); dlg.showModal(); (dlg.querySelector<HTMLElement>('.cf-grp input') || dlg.querySelector<HTMLElement>('.cf-x'))!.focus(); });
+  btn.addEventListener('click', () => { sync(); holdLoad(); dlg.showModal(); (dlg.querySelector<HTMLElement>('.cf-grp input') || dlg.querySelector<HTMLElement>('.cf-x'))!.focus(); });
   dlg.querySelector('.cf-x')!.addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); // backdrop click
   dlg.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); }); // Esc closes the dialog only, not the focused hall too
