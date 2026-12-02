@@ -9,7 +9,8 @@ export interface Can { c: THREE.Color; from: THREE.Vector3 | null; t: number }
 /** A farm = a project: homestead, pad, one condenser row per open session. */
 export interface Farm {
   id: string; slot: number; S: Slot; grp: THREE.Group; color: string; beaconM: THREE.MeshStandardMaterial; hit: THREE.Mesh;
-  rows: Map<string, Row>; q: Can[]; acc: number; sled: Sled | null; scale: number; dying: number | null;
+  rows: Map<string, Row>; q: Can[]; acc: number; sled: Sled | null; n?: number; rate?: number; // n, rate: canisters made since the last sample, and per second (haul.ts)
+  scale: number; dying: number | null;
   el: HTMLElement; name: string; subT: HTMLElement; needT: HTMLElement; lab: THREE.Object3D;
   /** The two name banners by the homestead door. */
   flags: { g: THREE.Group; cloth: THREE.Group; name(n: string): void }[];

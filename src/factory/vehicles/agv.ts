@@ -11,8 +11,11 @@ export function makeAgvs(FS: FSAtAgvs) {
   const RG = { skirt: new THREE.BoxGeometry(.92, .1, .66).translate(0, .07, 0), body: new RoundedBoxGeometry(.86, .2, .6, 2, .05).translate(0, .2, 0),
     deck: new THREE.BoxGeometry(.66, .04, .5).translate(0, .32, 0), light: new THREE.BoxGeometry(.1, .08, .1).translate(-.3, .34, .2) };
   const RM = { skirt: jointM, body: mat('#e2a516', { roughness: .45, metalness: .2 }), deck: steel, light: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }) };
-  const RIM = {} as Record<keyof typeof RG, THREE.InstancedMesh>; for (const k in RG) { const im = new THREE.InstancedMesh(RG[k as keyof typeof RG], RM[k as keyof typeof RM], NB); im.frustumCulled = false; im.castShadow = k !== 'light'; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < NB; i++) im.setMatrixAt(i, Z0); if (k === 'light') for (let i = 0; i < NB; i++) im.setColorAt(i, OFFC); scene.add(im); RIM[k as keyof typeof RIM] = im; }
-  const robots: Robot[] = []; let rid = 0, rateEMA = 0, fleetT = 0; FS.rateAcc = 0; FS.fleetWant = 2;
+  // the fleet: setting robots (1..RMAX, default NB, one per parking spot). Past the spots, the robots that find no free spot when they are done
+  // go back to the charging store (fade out, afterTask); new ones come out on a spot that a robot at work has left (spawnRobot)
+  const RMAX = 50, fleetCap = () => { try { return window.CWFun ? clamp(window.CWFun.get('robots'), 1, RMAX) : NB; } catch (e) { return NB; } };
+  const RIM = {} as Record<keyof typeof RG, THREE.InstancedMesh>; for (const k in RG) { const im = new THREE.InstancedMesh(RG[k as keyof typeof RG], RM[k as keyof typeof RM], RMAX); im.frustumCulled = false; im.castShadow = k !== 'light'; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < NB; i++) im.setMatrixAt(i, Z0); if (k === 'light') for (let i = 0; i < NB; i++) im.setColorAt(i, OFFC); scene.add(im); RIM[k as keyof typeof RIM] = im; }
+  const robots: Robot[] = []; let rid = 0, rateEMA = 0, fleetT = 0, jamT = 0, calmT = 0, jamCap = Infinity; FS.rateAcc = 0; FS.fleetWant = 2;
   const VMAX = 4, ACC = 2.6, DEC = ACC * 3, VC = 1.5, GAPD = .45, LAT = .72;
   const deckSpot = (r: Robot, slot: number, out: THREE.Vector3) => out.set(r.x, (r.ry || 0) + (.34 + r.lift * .12 + slot * .31) * Math.max(.001, r.scale), r.z); // r.ry: lifted (breakdowns: towed / on the jack)
   const dropClaim = new Map<string, number>();
@@ -136,7 +139,10 @@ export function makeAgvs(FS: FSAtAgvs) {
   function assignPick(r: Robot, dk: Dock) { leaveSpot(r); const k = Math.max(0, Math.min(CARRY, dk.queue.length - dk.reserved)); dk.reserved += k; dk.claims = (dk.claims || 0) + 1; r.task = { kind: 'pick', dk, k }; goTo(r, { kind: 'dock', dk }); }
   function afterTask(r: Robot) { const dk = bestDock(r); if (dk) { assignPick(r, dk); return; }
     let bi = -1, bd = 1e9; spotClaim.forEach((c, i) => { if (c) return; const d = distTo(r, { kind: 'park', i }); if (d < bd) { bd = d; bi = i; } });
-    if (bi < 0) bi = spotClaim.findIndex(c => c === null || c === r); if (bi < 0) bi = 0;
+    if (bi < 0) bi = spotClaim.findIndex(c => c === r);
+    if (bi < 0) { const P = robots.filter(o => o !== r && !o.dying && o.st === 'park' && o.at && o.at.kind === 'park' && spotClaim[o.at.i] === o).sort((a, b) => b.idle - a.idle)[0]; // no free spot (more robots than spots): the robot parked longest goes to the store and this one takes its spot
+      if (P && P.at && P.at.kind === 'park') { bi = P.at.i; P.dying = 1e-4; } }
+    if (bi < 0) { r.task = null; r.dying = 1e-4; return; } // none parked either: this one goes to the store from here
     spotClaim[bi] = r; r.task = { kind: 'home', i: bi }; goTo(r, { kind: 'park', i: bi }); }
   function goDrop(r: Robot) { // least-busy unload lane, then the shortest drive
     let best: { side: number; k: number; key: string } | null = null, bs = 1e9;
@@ -248,8 +254,22 @@ export function makeAgvs(FS: FSAtAgvs) {
     if (r.s >= P.len - 1e-4) arrive(r);
   }
   const inBay = (r: Robot) => r.st === 'park';
+  // congestion: the roads carry about NB robots; a bigger fleet can lock up. When most robots on the road stand still, the fleet's ceiling
+  // (jamCap) drops and a standing empty robot goes back to the store (fades out where it is, its claims undone); after a calm spell it rises again
+  function retire(r: Robot) { const T = r.task;
+    if (T && T.kind === 'pick' && r.st === 'go') { T.dk.reserved -= T.k; T.dk.claims = Math.max(0, (T.dk.claims || 0) - 1); }
+    else if (T && T.kind === 'drop') dropClaim.set(T.key, Math.max(0, (dropClaim.get(T.key) || 0) - 1));
+    else if (T && T.kind === 'home' && spotClaim[T.i] === r) spotClaim[T.i] = null;
+    r.task = null; r.dying = 1e-4; }
+  function congestion(cap: number) {
+    const live = robots.filter(r => !r.dying && r.st !== 'broken'), still = live.filter(r => r.st === 'go' && r.v < .05);
+    if (live.length > NB && still.length >= Math.max(4, live.length * .5)) { calmT = 0; if (++jamT >= 3) { jamT = 1; jamCap = Math.max(NB, live.length - 1);
+      const r = still.filter(r => !r.load.length && (!r.task || r.task.kind !== 'pick' || !r.took)).sort((a, b) => (b.stillT || 0) - (a.stillT || 0))[0]; if (r) retire(r); } }
+    else { jamT = Math.max(0, jamT - 1); if (jamCap < cap && ++calmT >= 15) { calmT = 0; jamCap++; } }
+    if (jamCap >= cap) jamCap = Infinity;
+  }
   function spawnRobot() { // a new robot appears on a free charging spot
-    roads(); const used = new Set(robots.map(r => r.ii)); let ii = 0; while (used.has(ii)) ii++; if (ii >= NB) return;
+    roads(); const used = new Set(robots.map(r => r.ii)); let ii = 0; while (used.has(ii)) ii++; if (ii >= RMAX) return;
     const i = spotClaim.findIndex((c, k) => c === null && !robots.some(o => Math.hypot(o.x - NET.spots[k].spot[0], o.z - NET.spots[k].spot[1]) < 1.3)); if (i < 0) return; const S = NET.spots[i];
     const r = { id: rid++, ii, x: S.spot[0], z: S.spot[1], yaw: Math.atan2(-S.e.h[1], S.e.h[0]), hx: S.e.h[0], hz: S.e.h[1], v: 0, st: 'park', lift: 0, load: [], at: { kind: 'park', i }, task: null, Ms: [], mi: 0, J: [],
       born: 0, dying: 0, idle: 0, scale: .001, ph: hashf('r' + ii), q: new THREE.Quaternion(), t: 0 } as Partial<Robot> as Robot;
@@ -258,13 +278,16 @@ export function makeAgvs(FS: FSAtAgvs) {
   spawnRobot(); spawnRobot();
   function robotsFrame(dt: number, t: number) {
     fleetT += dt;
-    if (fleetT >= 1) { // fleet size follows dock throughput and backlog: 2..12 robots
-      rateEMA = rateEMA * .85 + (FS.rateAcc / fleetT) * .15; FS.rateAcc = 0; fleetT = 0;
+    if (fleetT >= 1) { // fleet size follows dock throughput and backlog: 2 (or fewer, by the setting) up to the setting robots
+      // the faster the docks fill (crates a second, followed quickly) and the more crates wait on them, the more robots: one per load the docks
+      // fill in 30 s, one per four crates waiting. A big shortfall brings up to three new robots a second
+      rateEMA = rateEMA * .7 + (FS.rateAcc / fleetT) * .3; FS.rateAcc = 0; fleetT = 0;
       let backlog = 0; for (const dk of docks) if (dk) backlog += Math.max(0, dk.queue.length - dk.reserved);
-      FS.fleetWant = clamp(2 + Math.ceil(rateEMA * 24 / CARRY) + Math.floor(backlog / 6), 2, NB);
+      const cap = fleetCap(); congestion(cap); const top = Math.min(cap, jamCap);
+      FS.fleetWant = clamp(2 + Math.ceil(rateEMA * 30 / CARRY) + Math.floor(backlog / 4), Math.min(2, top), top);
       const alive = robots.filter(r => !r.dying).length;
-      if (alive < FS.fleetWant) spawnRobot();
-      else if (alive > FS.fleetWant) { const r = robots.filter(r => !r.dying && inBay(r) && r.idle > 4).sort((a, b) => a.x - b.x)[0]; if (r) r.dying = 1e-4; } // queue tail leaves
+      if (alive < FS.fleetWant) for (let n = Math.min(3, Math.ceil((FS.fleetWant - alive) / 2)); n > 0; n--) spawnRobot();
+      else if (alive > FS.fleetWant) { const r = robots.filter(r => !r.dying && inBay(r) && (r.idle > 4 || alive > top)).sort((a, b) => a.x - b.x)[0]; if (r) r.dying = 1e-4; } // queue tail leaves
     }
     roads(); const busy = anyCrates();
     if (busy) for (const r of robots) { if (r.dying || r.born < 1) continue; // crates waiting: parked robots leave, robots heading home turn round to a dock

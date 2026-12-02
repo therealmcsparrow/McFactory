@@ -192,7 +192,7 @@ export function pathAt(p: [number, number][], s: number): [number, number] {
 
 /** The sleds' parking spots on the landing ring, clear of every building and at least 3.2 apart. */
 export const PARK: [number, number][] = [];
-for (let k = 0; k < 126 && PARK.length < 8; k++) {
+for (let k = 0; k < 126 && PARK.length < 14; k++) { // room for a sled per spot when the farms are busy (haul.ts)
   const a = -.9 + k * .05, x = DEPOT_XZ[0] + Math.cos(a) * LAND_R, z = DEPOT_XZ[1] + Math.sin(a) * LAND_R;
   if (SETTLE_OBS.some(o => inside(o, x, z, 1.5)) || inside({ x: MAST[0], z: MAST[1], r: .3 }, x, z, 1.5) || PARK.some(([px, pz]) => Math.hypot(px - x, pz - z) < 3.2)) continue;
   PARK.push([x, z]);

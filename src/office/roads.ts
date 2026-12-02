@@ -40,7 +40,13 @@ export function makeRoads(OS: OSAtRoads) {
   function lightAt(J: Junction, axis: number): ['g' | 'a' | 'r', number] { const t = ((OS.simT + J.ph) % CYC + CYC) % CYC, g0 = axis ? 13.5 : 0;
     if (t >= g0 && t < g0 + 9) return ['g', t - g0]; if (t >= g0 + 9 && t < g0 + 11.5) return ['a', t - g0 - 9]; return ['r', 0]; }
   const LMAT = ['#ff3b2e', '#ffb020', '#3dff7a'].map(c => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.6), toneMapped: false }));
-  function lightTick() { for (const { J, m } of LAMPS) for (const a of [0, 1]) { const [s] = lightAt(J, a); m[a * 3].visible = s === 'r'; m[a * 3 + 1].visible = s === 'a'; m[a * 3 + 2].visible = s === 'g'; } }
+  // the walkers' lights at a lit junction: the zebra over an arm of axis ax (its lanes run along ax) shows green for the first WALKG s of the
+  // other axis's green, when the lanes it crosses stand at red; then red, which leaves 4 s of green, the amber and the all-red to get across
+  // (turning cars still stop for a walker on the stripes, crossings.ts)
+  const WALKG = 5;
+  function walkLight(J: Junction, ax: number): 'g' | 'r' { const [s, t] = lightAt(J, 1 - ax); return s === 'g' && t < WALKG ? 'g' : 'r'; }
+  function lightTick() { for (const { J, m } of LAMPS) for (const a of [0, 1]) { const [s] = lightAt(J, a); m[a * 3].visible = s === 'r'; m[a * 3 + 1].visible = s === 'a'; m[a * 3 + 2].visible = s === 'g';
+    const w = walkLight(J, a); m[6 + a * 2].visible = w === 'r'; m[7 + a * 2].visible = w === 'g'; } }
   // the sidewalks and footpaths as centre lines, the zebras end to end, sniff spots by the verge (buildGreen fills it; walknet.ts makes the dog walkers' graph of it)
   let walkL: WalkLines = { lines: [], cross: [], spots: [] };
   const PAV = '#3e444e', GRS = '#284430', GF = '#1c2e23', ASP = '#1b2029', HDG = '#20402a', TRK = '#4a3a2c', LEAF = ['#2c5a36', '#346640', '#28502f'];
@@ -362,14 +368,18 @@ export function makeRoads(OS: OSAtRoads) {
         qr(px, pz, fa + Math.PI, AL - RW, (AL - RW) * Math.SQRT2 + .1, .041, RD);
         if (!jn) { qr(x, z, fa + Math.PI, .01, RW, .04, RD, 12); qdash(px, pz, fa + Math.PI, AL, .1, 1, 0); for (const s of [-1, 1]) qdash(px, pz, fa + Math.PI, AL + s * RW / 2, .08, 1.6, 2.4); } } // (a corner's outer side: opposite the kerb, round its centre)
       if (!jn) continue;
-      const G: THREE.BufferGeometry[][] = [[], [], [], [], [], []];
+      const G: THREE.BufferGeometry[][] = [[], [], [], [], [], [], [], [], [], []]; // car lights per axis (red, amber, green), then walkers' lights per axis (red, green)
       for (const k of arms) { const f = k * Math.PI / 2, cu = Math.cos(f), su = Math.sin(f), ax = k % 2, side = !jn.lit && ax !== jn.main && arms.length === 3;
         if (jn.lit || side) L.push(bx(.3, .012, RW - .2, x + SL * cu + (RW / 2) * su, .047, z + SL * su - (RW / 2) * cu, '#c8ccd2', -f));
         if (side) teeth(x + (SL + .7) * cu + (RW / 2) * su, z + (SL + .7) * su - (RW / 2) * cu, cu, su, (RW - .2) / 2);
         if (!jn.lit) continue; const qx = x + SL * cu + (RW + .5) * su, qz = z + SL * su - (RW + .5) * cu; // a post on the right of the lanes in
         L.push(cy(.07, 2.6, qx, 1.3, qz, '#3a404b', 6), bx(.32, .9, .32, qx, 2.85, qz, '#22262d', -f));
-        [3.15, 2.85, 2.55].forEach((y, i) => { L.push(sp(.1, qx + cu * .14, y, qz + su * .14, '#15181d')); G[ax * 3 + i].push(sp(.105, qx + cu * .15, y, qz + su * .15, '#ffffff')); }); }
-      const m = G.map((g, i) => { const M = new THREE.Mesh(g.length ? merge(g) : new THREE.BufferGeometry(), LMAT[i % 3]); M.visible = false; lampG!.add(M); return M; }); LAMPS.push({ J: jn, m }); }
+        [3.15, 2.85, 2.55].forEach((y, i) => { L.push(sp(.1, qx + cu * .14, y, qz + su * .14, '#15181d')); G[ax * 3 + i].push(sp(.105, qx + cu * .15, y, qz + su * .15, '#ffffff')); });
+        // a walkers' light at each end of the arm's zebra, on the verge just past the stripes, facing over the road to the other kerb: red on top, green under it
+        for (const sd of [-1, 1]) { const lat = sd * (RW + 1.6), px = x + (ZJ + 1.5) * cu + lat * su, pz = z + (ZJ + 1.5) * su - lat * cu, fx = -sd * su * .13, fz = sd * cu * .13;
+          L.push(cy(.05, 2.1, px, 1.05, pz, '#3a404b', 6), bx(.26, .5, .2, px, 2.2, pz, '#22262d', -f));
+          G[6 + ax * 2].push(bx(.16, .16, .03, px + fx, 2.33, pz + fz, '#ffffff', -f)); G[7 + ax * 2].push(bx(.16, .16, .03, px + fx, 2.07, pz + fz, '#ffffff', -f)); } }
+      const m = G.map((g, i) => { const M = new THREE.Mesh(g.length ? merge(g) : new THREE.BufferGeometry(), i < 6 ? LMAT[i % 3] : LMAT[i % 2 ? 2 : 0]); M.visible = false; lampG!.add(M); return M; }); LAMPS.push({ J: jn, m }); }
     scene.add(lampG); lightTick();
     for (const [x, z, arms] of RA) for (const k of arms) { const f = k * Math.PI / 2, cu = Math.cos(f), su = Math.sin(f); teeth(x + (RT + .6) * cu + (RW / 2) * su, z + (RT + .6) * su - (RW / 2) * cu, cu, su, (RW - .2) / 2); }
     for (const [x0, z0, x1, z1] of RS) paint(x0, z0, x1, z1);
@@ -385,13 +395,36 @@ export function makeRoads(OS: OSAtRoads) {
       const cam = OS.ctx.camera, d = Math.max(600, half * 1.6); if (cam.far !== d) { cam.near = -d; cam.far = d; cam.updateProjectionMatrix(); } } // (stage.ts starts at -600..600)
     OS.net = { key, N, R, rq: index(R, c => [c[0], c[1], ZB + 3]), kc, lz, zg, zn, x0: Math.min(0, ...[...R.map(c => c[0]), ...J.map(j => j.x), ...CR.map(c => c.x)].map(x => x - RT - 1)), gates, J, jq: index(J, j => [j.x, j.z, AL + 2]) };
   }
+  // an armoured car's route cost in metres of driving (about 9 m/s): on top of the length, the time it is likely to stand. Through a lit
+  // junction: the mean wait for green (LIT; a left or U turn waits for the oncoming lanes as well, TURNW); at an unlit one the side road gives way
+  // and a left turn waits for a gap (GIVE); a roundabout entry (RING). And the queue on the way right now: every vehicle standing or
+  // crawling in that lane (same heading, within a lane's half width) costs QUEUE, so a jammed street loses to a clear one round the block
+  const LIT = 40, TURNW = 15, GIVE = 12, RING = 8, QUEUE = 15, QCELL = 4;
+  let TJ: { key: string | null; M: Map<string, Junction | null> } = { key: null, M: new Map() };
+  function truckCost() {
+    if (TJ.key !== OS.net.key) TJ = { key: OS.net.key, M: new Map() };
+    const N = OS.net.N, Js = OS.net.J || [], jOf = (u: string) => { let J = TJ.M.get(u); if (J !== undefined) return J; const n = N.get(u); J = null;
+      if (n) for (const j of Js) if (Math.hypot(n.x - j.x, n.z - j.z) < AL + 2) { J = j; break; } TJ.M.set(u, J); return J; };
+    const slow = new Map<string, { x: number; z: number; hx: number; hz: number }[]>(), V = (OS as { vehs?: { x: number; z: number; rot: number; v: number; parked: boolean; ghost: boolean; k: number }[] }).vehs || [];
+    for (const O of V) { if (O.parked || O.ghost || O.k < .5 || O.v > 2) continue; const c = Math.floor(O.x / QCELL) + ',' + Math.floor(O.z / QCELL); if (!slow.has(c)) slow.set(c, []); slow.get(c)!.push({ x: O.x, z: O.z, hx: Math.sin(O.rot), hz: Math.cos(O.rot) }); }
+    const qc = new Map<NetEdge, number>(), queue = (e: NetEdge) => { let q = qc.get(e); if (q !== undefined) return q; q = 0; const seen = new Set<object>();
+      if (slow.size) for (let i = 1; i < e.pts.length; i++) { const [ax, az] = e.pts[i - 1], [bx2, bz] = e.pts[i], l = Math.hypot(bx2 - ax, bz - az); if (l < 1e-3) continue; const ux = (bx2 - ax) / l, uz = (bz - az) / l;
+        for (let s = 0; s <= l; s += 2) { const x = ax + ux * s, z = az + uz * s, cx = Math.floor(x / QCELL), cz = Math.floor(z / QCELL);
+          for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const O of slow.get((cx + dx) + ',' + (cz + dz)) || []) if (!seen.has(O) && O.hx * ux + O.hz * uz > .7 && Math.hypot(O.x - x, O.z - z) < 1.6) { seen.add(O); q++; } } }
+      qc.set(e, q); return q; };
+    return (u: string, e: NetEdge) => { let c = queue(e) * QUEUE; if (e.sc) return c; // (the short cuts already carry their own wait)
+      if (e.j) { const J = jOf(u); if (J && J.lit) c += LIT + (e.t === 'L' || e.t === 'U' ? TURNW : 0); else if (J) { const n = N.get(u)!, side = (Math.abs(n.x - J.x) > Math.abs(n.z - J.z) ? 0 : 1) !== J.main; c += (side ? GIVE : 0) + (e.t === 'L' ? GIVE : 0); } }
+      else if (e.t) c += RING;
+      return c; };
+  }
   function route(a: string, b: string, sir?: boolean | 'truck'): RouteP | null { // cheapest way over the lanes: a list of [x, z] (sir: a unit with its lights on, which may also take the short cuts; 'truck': an armoured car, which may turn left in and out, truckNet)
     const N = OS.net.N, X = sir === 'truck' ? truckNet() : sir ? sirenNet() : null; if (!N.has(a) || !N.has(b)) return null; const D = new Map<string, number>([[a, 0]]), prev = new Map<string, [string, NetEdge]>(), done = new Set<string>();
+    const tc = sir === 'truck' ? truckCost() : null; // an armoured car takes the quickest way, not the shortest (truckCost)
     const Hd: number[] = [0], Hk: string[] = [a]; // a binary heap of [cost, node] (the net has thousands of nodes with a big town)
     const push = (d: number, k: string) => { let i = Hd.length; Hd.push(d); Hk.push(k); while (i) { const p = (i - 1) >> 1; if (Hd[p] <= d) break; Hd[i] = Hd[p]; Hk[i] = Hk[p]; i = p; } Hd[i] = d; Hk[i] = k; };
     const pop = () => { const k = Hk[0], d = Hd.pop()!, s = Hk.pop()!, n = Hd.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && Hd[c + 1] < Hd[c]) c++; if (Hd[c] >= d) break; Hd[i] = Hd[c]; Hk[i] = Hk[c]; i = c; } Hd[i] = d; Hk[i] = s; } return k; };
     for (;;) { if (!Hk.length) return null; const u = pop(); if (done.has(u)) continue; const du = D.get(u)!; if (u === b) break; done.add(u);
-      for (const e of X && X.has(u) ? [...(N.has(u) ? N.get(u)!.e : []), ...X.get(u)!] : N.get(u)?.e ?? []) { const d = du + (e.c ?? e.len); if (d < (D.get(e.to) ?? Infinity)) { D.set(e.to, d); prev.set(e.to, [u, e]); push(d, e.to); } } }
+      for (const e of X && X.has(u) ? [...(N.has(u) ? N.get(u)!.e : []), ...X.get(u)!] : N.get(u)?.e ?? []) { const d = du + (e.c ?? e.len) + (tc ? tc(u, e) : 0); if (d < (D.get(e.to) ?? Infinity)) { D.set(e.to, d); prev.set(e.to, [u, e]); push(d, e.to); } } }
     const P = [] as unknown as RouteP, W: SirenWait[] = [], K: string[] = [], ES: [string, NetEdge][] = []; for (let k = b; k !== a;) { const [u, e] = prev.get(k)!; P.unshift(...e.pts.slice(1)); ES.unshift([u, e]); if (e.w) W.push(e.w); if (e.sc) K.push(e.sc); k = u; } P.unshift([N.get(a)!.x, N.get(a)!.z]); P.w = W; P.k = K; P.es = ES; return P; // w: lanes a short cut joins; es: the edges taken (from node, edge)
   }
   // short cuts for a unit with its lights on, built from the lanes as they are (no fixed lane positions): a left turn straight over the
@@ -444,5 +477,5 @@ export function makeRoads(OS: OSAtRoads) {
         add(best.u, { to: v, pts: pre, len: plen(pre) }); add(v, { to: id, pts: P, len: plen(P), c: plen(P) * .25, sc: 'tin' }); } }
     TKN = { key: OS.net.key, E }; return E; }
   const arc = (cx: number, cz: number, r: number, a0: number, a1: number, n = 10) => Array.from({ length: n + 1 }, (_, i): P2 => { const t = a0 + (a1 - a0) * i / n; return [cx + r * Math.cos(t), cz + r * Math.sin(t)]; });
-  return { buildNet, route, plen, bez, arc, sirenNet, park: park_, walks: () => walkL, lightAt, lightTick };
+  return { buildNet, route, plen, bez, arc, sirenNet, park: park_, walks: () => walkL, lightAt, walkLight, lightTick };
 }

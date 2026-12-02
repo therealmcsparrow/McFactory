@@ -5,14 +5,16 @@
  * default until set: shopWalkers (shoppers on foot at once, 0..30, 12), shopCars (shop vehicles at once, 0..20, 20),
  * officeMax (offices drawn in the office view, 12..100, 50), patrols (patrol cars cruising the office town, 0..4, 2),
  * dogWalkers (dog walkers on the office town's sidewalks at once, 0..20, 6), kids (kids in the office park's playground at once, 0..16, 12),
- * townsfolk (people walking the dunes town, 0..40, 24).
+ * townsfolk (people walking the dunes town, 0..40, 24), robots (the factory's robot fleet, 1..50, 12), armouredCars (the office's armoured
+ * car fleet, 1..50, 16), sleds (the dunes' hover-sled fleet, 1..50, 14). The fleets grow with the load up to their setting.
  * Plain script in <head>: defined before chat.js, usage.js, the main module and office.js run. */
 window.CWFun = (() => {
   'use strict';
   type Val = boolean | number;
   // NUM: [min, max, default]. shopCars' max is the number of spots in use at the shops (SHOP_SPOTS in office/buildings/shops.ts);
-  // officeMax's max is the number of cells in the office grid (MAXOFF in office/layout.ts)
-  const LSK = 'cw.fun', DEF: Record<string, boolean> = { breakdowns: true, robbery: true, shops: true }, NUM: Record<string, [number, number, number]> = { shopWalkers: [0, 30, 12], shopCars: [0, 20, 20], officeMax: [12, 100, 50], patrols: [0, 4, 2], dogWalkers: [0, 20, 6], kids: [0, 16, 12], townsfolk: [0, 40, 24] };
+  // officeMax's max is the number of cells in the office grid (MAXOFF in office/layout.ts). The fleets' defaults are their parking: 12 robot
+  // spots (factory/roads.ts), 16 bank bays (MAXTRUCK, office/layout.ts), 14 sled spots (PARK, dunes/terrain.ts); past them they wait in a store
+  const LSK = 'cw.fun', DEF: Record<string, boolean> = { breakdowns: true, robbery: true, shops: true }, NUM: Record<string, [number, number, number]> = { shopWalkers: [0, 30, 12], shopCars: [0, 20, 20], officeMax: [12, 100, 50], patrols: [0, 4, 2], dogWalkers: [0, 20, 6], kids: [0, 16, 12], townsfolk: [0, 40, 24], robots: [1, 50, 12], armouredCars: [1, 50, 16], sleds: [1, 50, 14] };
   const fns: ((key: string, value: Val) => void)[] = [];
   const isNum = (k: string) => Object.prototype.hasOwnProperty.call(NUM, k);
   const fit = (k: string, v: unknown): number => { const [a, b, d] = NUM[k], n = typeof v === 'number' && isFinite(v) ? Math.round(v) : d; return Math.min(b, Math.max(a, n)); };
@@ -45,10 +47,10 @@ window.CWFun = (() => {
 document.addEventListener('DOMContentLoaded', () => {
   const F = window.CWFun, cl = document.body.classList, view = cl.contains('v-office') ? 'office' : cl.contains('v-dunes') ? 'dunes' : 'factory';
   type Row = [string, string] | [string, string, number, number]; // a toggle [key, label], or a number [key, label, min, max]
-  const GROUPS: [string, string, Row[]][] = [['factory', 'Factory', [['breakdowns', 'Breakdowns, tow truck and repair shop']]],
-    ['office', 'Office', [['officeMax', 'Offices in town, at most', 12, 100], ['robbery', 'Armoured car robberies (police and SWAT respond)'], ['patrols', 'Patrol cars', 0, 4], ['shops', 'Shops and shoppers'],
+  const GROUPS: [string, string, Row[]][] = [['factory', 'Factory', [['robots', 'Robots, at most (more as the docks get busier)', 1, 50], ['breakdowns', 'Breakdowns, tow truck and repair shop']]],
+    ['office', 'Office', [['officeMax', 'Offices in town, at most', 12, 100], ['armouredCars', 'Armoured cars, at most (more as the docks get busier)', 1, 50], ['robbery', 'Armoured car robberies (police and SWAT respond)'], ['patrols', 'Patrol cars', 0, 4], ['shops', 'Shops and shoppers'],
       ['shopWalkers', 'Shoppers on foot, at most', 0, 30], ['shopCars', 'Shop vehicles (cars and motorcycles), at most', 0, 20], ['dogWalkers', 'Dog walkers, at most', 0, 20], ['kids', 'Kids in the park, at most', 0, 16]]],
-    ['dunes', 'Dunes', [['townsfolk', 'Townsfolk in town, at most', 0, 40], ['port', 'Spaceport traffic'], ['flybys', 'Ship flybys'], ['duels', 'Blade duels'], ['abductions', 'Saucer abductions']]]];
+    ['dunes', 'Dunes', [['sleds', 'Hover-sleds, at most (more as the pads get busier)', 1, 50], ['townsfolk', 'Townsfolk in town, at most', 0, 40], ['port', 'Spaceport traffic'], ['flybys', 'Ship flybys'], ['duels', 'Blade duels'], ['abductions', 'Saucer abductions']]]];
   const mine = GROUPS.filter(g => g[0] === view); // only the open view's settings
   // "General": settings the server keeps (server.js /api/settings, mcfactory-settings.json), shown in every view. The hook reads it live.
   const TOKEN = document.querySelector<HTMLMetaElement>('meta[name="chat-token"]')?.content || '';
