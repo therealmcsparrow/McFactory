@@ -2,10 +2,31 @@
 
 All notable changes to this project are listed here.
 
-## Unreleased
+## 0.1.14 - 2026-12-02
+
+### Added
+
+-   The vehicles follow the work. The busier the docks, and the faster they fill, the more vehicles drive:
+    -   Office view: more armoured cars go out when loads wait on the docks or the docks fill fast.
+    -   Factory view: more robots.
+    -   Dunes view: more hover-sleds.
+-   New settings set the most vehicles of each kind, 1 to 50:
+    -   **Robots, at most** (Factory, 12 by default).
+    -   **Armoured cars, at most** (Office, 16 by default).
+    -   **Hover-sleds, at most** (Dunes, 14 by default).
+
+    The defaults match the parking places. With more vehicles than parking places, the extra ones wait elsewhere:
+    -   Robots go back to the charging store and fade out.
+    -   Armoured cars wait in the bank's garage.
+    -   Hover-sleds park in tiers above the sled spots.
+
+    In the factory, the roads carry about 12 robots. When a bigger fleet clogs them, empty robots go back to the store one at a time, and the fleet grows again once the roads are clear. In the office, the bank's 16 bays set the pace, so extra cars mostly wait at the docks with a load.
+-   Office view: lit junctions have walkers' lights. Walkers cross only on their green.
 
 ### Changed
 
+-   Office view: armoured cars take the quickest route, not the shortest. The route counts the expected wait at lights, give-way junctions and roundabouts, and the queues on the way.
+-   Factories, offices and farms are named after the main project folder. That is the folder the session started in, not one it moved to later with `cd`. For a subfolder of a repository, or a git or Claude worktree, it is the repository's folder.
 -   Questions (AskUserQuestion) are held in the dashboard for a limited time, so the terminal shows them too. A new **Question hold (seconds)** setting (Settings, General; 0 to 3600, 60 by default) sets how long. Answer inside that time and the terminal never shows it. When it runs out the question goes to the terminal and the dashboard card stays as a read-only mirror ("Answer in the terminal") until the session moves on. 0 = the terminal asks at once and the dashboard only mirrors. The setting is stored on the server (`mcfactory-settings.json`, `GET/POST /api/settings`) and read live, no restart. Before, a question was held until answered in the dashboard and the terminal showed nothing.
 -   `AICO_DASH_ASK_HOLD_MS` is gone; use the setting. A mirrored card's answer endpoint returns 409.
 
