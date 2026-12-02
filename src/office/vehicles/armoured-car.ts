@@ -19,10 +19,22 @@ export function armouredCarGeometry({ bx, cy, merge }: Parts, guard: THREE.Buffe
 export function makeArmouredCars(OS: OSAtArmouredCars) {
   const { trucks, veh, mesh, G, VC, BAYX, BAYR, BAYN, BAYD, rowOf, bayZ, outZ, inZ, arc, drop, apron, bldgs, route, mkLeg, AZ, SVZ, BDZ, BDR, LB0, LB1, LOTX, LOTK, LOTZ, NSIDE, on, leftOut, leftIn, BOX, STZ, LO, vehs, BZ, mergeClear, SLIPX, MAXTRUCK, BIX, V, CARRY, trayAt, hop, stackAt, STK, take } = OS;
   const { scene } = OS.ctx;
-  function addTruck() {
-    const bay = trucks.length, T = veh('truck', mesh(G.truck, VC), BAYX(bay), bayZ(bay), 0), gd = mesh(G.guard, VC, true, false); scene.add(gd);
-    Object.assign(T, { bay, gd, st: 'idle', load: [], F: null, want: 0, tmr: 0, gdk: 0, flying: 0, k: 0, slot: 0 }); trucks.push(T); return T;
+  function addTruck(bay: number) {
+    const T = veh('truck', mesh(G.truck, VC), BAYX(bay), bayZ(bay), 0), gd = mesh(G.guard, VC, true, false); scene.add(gd);
+    Object.assign(T, { bay, hb: bay, gd, st: 'idle', load: [], F: null, want: 0, tmr: 0, gdk: 0, flying: 0, k: 0, slot: 0 }); trucks.push(T); return T;
   }
+  // The bank has MAXTRUCK bays, the fleet may be larger (setting armouredCars): the cars that have no bay wait in the garage inside the bank
+  // (st 'gar': off the roads, faded out). A car gives up its bay when it reaches its office (T.bay -1, T.hb remembers it) and takes a free
+  // one, its own if it can, when it sets off back; with none free an idle car goes into the garage to make room, and with none idle it waits
+  // at the dock (claimBay). A car comes out of the garage into a free bay when dispatch needs one more (outOf)
+  const holds = (b: number) => trucks.some(t => t.bay === b && t.st !== 'gar');
+  const freeBay = (pref = -1) => { if (pref >= 0 && pref < MAXTRUCK && !holds(pref)) return pref; for (let b = 0; b < MAXTRUCK; b++) if (!holds(b)) return b; return -1; };
+  function garage(T: ArmouredCar) { T.st = 'gar'; T.bay = -1; T.F = null; T.load.length = 0; T.legs.length = 0; T.leg = null; T.ret = false; T.q = false; T.cl = false; T.rvg = 0; T.mv = false;
+    const i = vehs.indexOf(T); if (i >= 0) vehs.splice(i, 1); drop(apron, T); for (const F of bldgs.values()) { drop(F.lock, T); if (F.truck === T) F.truck = null; } }
+  function outOf(T: ArmouredCar, bay: number) { Object.assign(T, { bay, hb: bay, x: BAYX(bay), z: bayZ(bay), rot: 0, k: 0, v: 0, st: 'idle', ghost: false, parked: true, tmr: 0, flying: 0 }); T.g.scale.setScalar(.001); scene.add(T.g); vehs.push(T); return T; }
+  function claimBay(T: ArmouredCar) { if (T.bay >= 0) return true; let b = freeBay(T.hb ?? -1);
+    if (b < 0) { const I = trucks.find(t => t.st === 'idle' && t.bay >= 0); if (I) { b = I.bay; garage(I); } }
+    if (b < 0) return false; T.bay = b; T.hb = b; return true; }
   // the lay-by on the west side of the building (layout.ts: the service drive) holds two armoured cars nose to tail, facing south: slot 0 at the
   // front (by the out road), slot 1 behind it. The car in slot 1 leaves through slot 0, so it waits until slot 0 is empty and no car for slot 0
   // is on its way round (it has claimed the slot on the in road); the car in slot 0 never waits for slot 1
@@ -50,11 +62,11 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
   const sideBusy = (T: ArmouredCar) => trucks.some(O => O !== T && !O.ghost && O.st === 'out' && rowOf(O.bay) === 1 && O.x < BOX + 1.2 && O.z > SIDEZ - .5 && O.z < AZ + .5);
   const cornerBusy = (T: ArmouredCar) => trucks.some(O => O !== T && !O.ghost && O.st === 'out' && rowOf(O.bay) === 0 && O.x > BOX - 1.5 && O.x < BOX + 4.4 && O.z > AZ - 1.2 && O.z < AZ + 2.5);
   const SIDEZ = outZ(BAYN) + TR + 1; // where a row 1 car waits on the west side
-  function sendHome(T: ArmouredCar) { T.ret = false; T.q = false; T.cl = false; T.inb = false; T.rvg = 0; T.mv = false; T.legs.length = 0; T.leg = null; T.x = BAYX(T.bay); T.z = bayZ(T.bay); T.rot = 0; T.k = 0; T.st = T.load.length ? 'unload' : 'idle'; T.tmr = .6; if (T.F && T.F.truck === T) T.F.truck = null; if (T.st === 'idle') T.F = null; drop(apron, T); for (const F of bldgs.values()) drop(F.lock, T); }
+  function sendHome(T: ArmouredCar) { if (!claimBay(T)) { garage(T); return; } T.ret = false; T.q = false; T.cl = false; T.inb = false; T.rvg = 0; T.mv = false; T.legs.length = 0; T.leg = null; T.x = BAYX(T.bay); T.z = bayZ(T.bay); T.rot = 0; T.k = 0; T.st = T.load.length ? 'unload' : 'idle'; T.tmr = .6; if (T.F && T.F.truck === T) T.F.truck = null; if (T.st === 'idle') T.F = null; drop(apron, T); for (const F of bldgs.values()) drop(F.lock, T); }
   // left turns (roads.ts truckNet): it waits for a real gap (traffic.ts leftOut, leftIn)
   function goOut(T: ArmouredCar, F: Office) { // out of the bay with a right turn (or a left one, waiting for a gap), over the streets to the office dock
     const b = BAYX(T.bay), az = outZ(T.bay), r = route('bank:out', F.id + ':in', 'truck'); if (!r) return false;
-    const L = mkLeg([...bayIn(T, az).reverse(), ...(rowOf(T.bay) ? arc(BOX + TR, az + TR, TR, -Math.PI / 2, -Math.PI, 6) : []), ...r, ...drive(T, F)], { v: T.load.length ? 9 : TVE, end: () => { T.st = 'load'; T.tmr = .5; T.inb = false; } }); // round the back of the building to its slot of the lay-by, so the forecourt stays free
+    const L = mkLeg([...bayIn(T, az).reverse(), ...(rowOf(T.bay) ? arc(BOX + TR, az + TR, TR, -Math.PI / 2, -Math.PI, 6) : []), ...r, ...drive(T, F)], { v: T.load.length ? 9 : TVE, end: () => { T.st = 'load'; T.tmr = .5; T.inb = false; T.bay = -1; } }); // at the dock: its bay is free for another car (claimBay) // round the back of the building to its slot of the lay-by, so the forecourt stays free
     L.ev.push({ s: 0, fx: true, tag: 'bayout', wait: () => { if (!bayFree(T, false) || (!rowOf(T.bay) && b - BAYR <= BOX + 4.8 && sideBusy(T))) return false; T.rvg = OS.simT; T.mv = true; return true; } }); on(L, b - BAYR - 3.5, az, null, () => { T.rvg = 0; T.mv = false; }); // pulls out when its bay area is clear; others wait while it does
     for (let j = rowOf(T.bay) * BAYN; j <= T.bay - 3; j++) on(L, BAYX(j) + 3.2, az, () => !moving(T, j), null, null, true, 'outlane'); // on the out lane: waits east of a bay a car is reversing into right now
     if (rowOf(T.bay)) on(L, BOX, SIDEZ, () => !cornerBusy(T), null, null, true, 'westside'); else if (b - BAYR > BOX + 4.8) on(L, BOX + 4.8, AZ, () => !sideBusy(T), null, null, true, 'corner'); // (clear of the west side; from the bay by the out road it waits in its bay, see bayout)
@@ -96,6 +108,7 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
   }
   const h0 = V(), h1 = V();
   function stepTruck(T: ArmouredCar, dt: number) {
+    if (T.st === 'gar') { if (T.k > 0) { T.k = Math.max(0, T.k - dt * 2); T.g.scale.setScalar(Math.max(.001, T.k * T.gk)); T.gd.scale.setScalar(Math.max(.001, T.k * T.gk)); if (!T.k) scene.remove(T.g); } return; } // into the garage: fades out
     const F = T.F; if (T.st === 'back' && !T.ret) T.hold += dt;
     if (T.st === 'load') { const ok = F && bldgs.get(F.id) === F; T.tmr -= dt;
       const mine = T.load.length + T.flying; // it takes the drives it came for, and more (up to CARRY) only if nobody else has claimed them
@@ -103,7 +116,8 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
       // loads only once the front spot is clear (nobody loading, loaded or coming in there): loaded first, it would stand full behind that car
       const turn = !(T.slot && ok && !front0(T, F));
       if (T.tmr <= 0 && turn) { if (ok && mine < CARRY && F.dock.q.length && (mine < T.want || F.dock.q.length > F.dock.res)) { const c = F.dock.q.pop()!; if (mine < T.want) F.dock.res = Math.max(0, F.dock.res - 1); trayAt(F, F.dock.q.length, h0); /* from the top of the pile */ h1.set(T.x, 1.1, T.z); T.flying++; hop(h0, h1, c, () => { T.flying--; T.load.push(c); }); T.tmr = .22; }
-        else if (!T.flying) { if (ok) F.dock.res = Math.max(0, F.dock.res - Math.max(0, T.want - T.load.length)); if (F) goBack(T, F); else sendHome(T); } } } // goBack itself sends it home when the office is gone
+        else if (!T.flying) { if (ok) { F.dock.res = Math.max(0, F.dock.res - Math.max(0, T.want - T.load.length)); T.want = T.load.length; } // (once: it may wait here for a bay)
+          if (!claimBay(T)) T.tmr = .5; else if (F) goBack(T, F); else sendHome(T); } } } // goBack itself sends it home when the office is gone
     else if (T.st === 'unload') { T.tmr -= dt;
       if (T.tmr <= 0) { if (T.load.length) { const c = T.load.pop()!; h0.set(T.x, 1.1, T.z); stackAt(clamp(Math.round(OS.stackShown), 0, STK - 1), h1); hop(h0, h1, c, null, .8); T.tmr = .16; } else { if (T.F && T.t0 != null) { const d = T.F.dock; d.trip = d.trip ? d.trip * .7 + (OS.simT - T.t0) * .3 : OS.simT - T.t0; } T.st = 'idle'; T.F = null; } } } // (the round trip, for dispatch)
     // the second guard steps off to the drive tray while loading
@@ -113,28 +127,38 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
   }
   // probe: why a loaded car still stands in its lay-by ('' when nothing holds it)
   const whyLay = (T: ArmouredCar) => !T.F ? '' : [!mergeClear(T.F, T) && 'merge', T.slot && !front0(T, T.F) && 'front0', T.F.lock.who && T.F.lock.who !== T && 'lock', T.F.lock.nx && T.F.lock.nx !== T && 'nx'].filter(Boolean).join('+');
-  return { addTruck, goOut, h0, stepTruck, whyLay };
+  return { addTruck, goOut, h0, stepTruck, whyLay, garage, outOf, freeBay };
 }
 
 export function makeDispatch(OS: OSAtDispatch) {
-  const { bldgs, CARRY, TRAY, trucks, MAXTRUCK, addTruck, goOut } = OS;
+  const { bldgs, CARRY, TRAY, trucks, MAXTRUCK, addTruck, goOut, garage, outOf, freeBay } = OS;
+  // the fleet: setting armouredCars (1..50, default MAXTRUCK, one per bay); the cars past the bays wait in the bank's garage (makeArmouredCars)
+  const fleet = () => { try { return window.CWFun ? clamp(window.CWFun.get('armouredCars'), 1, 50) : MAXTRUCK; } catch (e) { return MAXTRUCK; } };
+  const active = () => trucks.filter(t => t.st !== 'gar').length;
+  /** One more car for a run: out of the garage, or a new one, into a free bay. */
+  const another = () => { const b = freeBay(); if (b < 0) return null; const G = trucks.find(t => t.st === 'gar' && t.k <= 0); return G ? outOf(G, b) : addTruck(b); };
   // at most OUTMAX cars are on a run at once (out, loading, on the way back). The bank unloads only so many cars a minute: more cars on the
   // road would only queue, in the lay-bys and past the bank's in lane onto the street. The others stand in their bays until one is home.
+  // Under load the cap rises towards the whole fleet (setting armouredCars): one more car per two loads waiting on the docks, and one per load the docks
+  // fill in 20 s (their summed rate), so busy, fast-filling docks get more cars on the road.
   const OUTMAX = 10, onRun = () => trucks.filter(t => t.st === 'out' || t.st === 'load' || t.st === 'back').length;
+  const outMax = (N: number) => { let wait = 0, rate = 0; for (const F of bldgs.values()) { wait += Math.max(0, F.dock.q.length - F.dock.res); rate += F.dock.rate || 0; }
+    return clamp(OUTMAX + Math.floor(wait / (2 * CARRY)) + Math.floor(rate * 20 / CARRY), Math.min(OUTMAX, N), N); };
   // each office gets as many cars as its pile needs, 1 to PERMAX: enough to carry what it makes in one round trip (rate: drives a second,
   // sampled every 5 s; trip: its cars' round trip, 60 s until one is back), with a fifth to spare. More than its two lay-by slots: the
   // extra cars are sent ahead (q) and wait on the in road for a slot. The pile's height counts too: one car per layer (TRAY drives), so a
   // pile that grows gets more and more cars and one that shrinks fewer (no new car goes out while an office has as many as it wants)
   const PERMAX = 10, TRIP0 = 60;
   const want = (F: Office) => { const d = F.dock;
-    return clamp(Math.max(Math.ceil((d.rate || 0) * (d.trip || TRIP0) * 1.2 / CARRY), Math.ceil(d.q.length / TRAY)), 1, PERMAX); };
+    return clamp(Math.max(Math.ceil((d.rate || 0) * (d.trip || TRIP0) * 1.5 / CARRY), Math.ceil(d.q.length * 1.5 / TRAY)), 1, PERMAX); }; // (half again to spare, and a car per two thirds of a layer: a high or fast-filling pile is cleared sooner)
   // cars sent ahead per slot: one, two once the office wants more than five
   const aheadMax = (F: Office) => want(F) > 5 ? 2 : 1;
   const runs = (F: Office) => trucks.filter(t => t.F === F && (t.st === 'out' || t.st === 'load' || t.st === 'back')).length;
-  function dispatch(dt: number) { OS.simT += dt; let run = onRun();
+  function dispatch(dt: number) { OS.simT += dt; let run = onRun(); const N = fleet(), OUT = outMax(N);
+    if (active() > N) { const I = trucks.find(t => t.st === 'idle' && t.k >= 1); if (I) garage(I); } // a smaller fleet: the idle cars go into the garage, one a frame
     for (const F of bldgs.values()) { const d = F.dock; d.acc = (d.acc || 0) + dt; if (d.acc >= 5) { const r = (d.n || 0) / d.acc; d.rate = d.rate == null ? r : d.rate * .6 + r * .4; d.n = 0; d.acc = 0; } }
     for (const F of [...bldgs.values()].sort((a, b) => b.dock.age - a.dock.age)) { // the dock that has waited longest first
-      const d = F.dock, avail = d.q.length - d.res; d.age = avail > 0 ? d.age + dt : 0; if (run >= OUTMAX || avail <= 0 || (avail < CARRY && d.age < 3) || runs(F) >= want(F)) continue;
+      const d = F.dock, avail = d.q.length - d.res; d.age = avail > 0 ? d.age + dt : 0; if (run >= OUT || avail <= 0 || (avail < CARRY && d.age < 3) || runs(F) >= want(F)) continue;
       // two lay-by slots per office: the front one first; the rear one only for a full load, while the front one is taken
       const held = (s: number) => trucks.some(t => t.F === F && t.slot === s && (t.st === 'out' || t.st === 'load' || (t.st === 'back' && !t.ret)));
       // a car in slot 1 that is loading or loaded leaves through slot 0: no new car for slot 0 until it has gone, or it would wait for that one too
@@ -143,7 +167,7 @@ export function makeDispatch(OS: OSAtDispatch) {
       const ahead = (s: number) => trucks.filter(t => t.F === F && t.slot === s && t.st === 'out' && t.q).length >= aheadMax(F);
       let slot = !held(0) ? (rearBusy ? -1 : 0) : !held(1) && avail >= CARRY ? 1 : -1, q = false;
       if (slot < 0 && want(F) > 2 && avail >= CARRY) { slot = !ahead(0) ? 0 : !ahead(1) ? 1 : -1; q = true; } if (slot < 0) continue;
-      const T = trucks.find(t => t.st === 'idle' && t.k >= 1 && !t.ghost) || (trucks.length < MAXTRUCK && !trucks.some(t => t.k < 1) ? addTruck() : null); if (!T || T.k < 1) continue;
+      const T = trucks.find(t => t.st === 'idle' && t.k >= 1 && !t.ghost) || (active() < N && !trucks.some(t => t.st !== 'gar' && t.k < 1) ? another() : null); if (!T || T.k < 1) continue;
       T.slot = slot; T.q = q; T.t0 = OS.simT; if (!goOut(T, F)) { T.q = false; continue; } T.F = F; F.truck = T; T.want = Math.min(CARRY, avail); d.res += T.want; d.age = 0; T.st = 'out'; run++; }
   }
   return { dispatch };

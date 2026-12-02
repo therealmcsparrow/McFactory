@@ -124,10 +124,10 @@ export type SportsCarState = 'parked' | 'wait' | 'in' | 'out';
 /** An agent's own vehicle (vehicles/sports-car.ts): a sports car, SUV, hatchback, pickup or motorcycle. pz: its z in the spot
  *  (a long one parks with its nose at the kerb), vr: its colour variant. */
 export interface SportsCar extends Vehicle { kind: AgentRide; F: Office; spot: number; sx: number; pz: number; vr: number; P: Person | null; st: SportsCarState; end?: boolean; cm?: boolean; gi?: string } // gi: the in road it waits for (its spawn queue)
-export type TruckState = 'idle' | 'out' | 'load' | 'back' | 'unload';
+export type TruckState = 'idle' | 'out' | 'load' | 'back' | 'unload' | 'gar'; // gar: in the bank's garage, no bay (armoured-car.ts)
 /** Armoured car (kind 'truck'). rvg: when it claimed its bay area (0: not), mv: moving in it now; staged: robbery scenery. */
 export interface ArmouredCar extends Vehicle {
-  kind: 'truck'; bay: number; gd: THREE.Mesh; st: TruckState; load: THREE.Color[]; F: Office | null;
+  kind: 'truck'; bay: number; /** hb: the bay it last had */ hb?: number; gd: THREE.Mesh; st: TruckState; load: THREE.Color[]; F: Office | null;
   want: number; tmr: number; gdk: number; flying: number; slot: number; ret: boolean; rvg: number; mv: boolean; hold: number; staged?: boolean;
   /** q: sent ahead for a lay-by slot another car still holds (it waits on the in road until the slot is free); t0: when it set off */
   q?: boolean; t0?: number; /** cl: it has claimed its lay-by slot (at the in road, first come first served) */ cl?: boolean;

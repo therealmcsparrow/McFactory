@@ -2,14 +2,14 @@
 // the farm's pad. A hover-sled from the depot ring picks the pad up (six at a time), flies back over the dunes and town,
 // hovers over the depot hall's roof opening (one sled at a time) and drops them onto the pile inside. All canisters, wherever they are, are one instanced mesh redrawn each frame.
 import * as THREE from 'three';
-import { damp } from '../common/math.js';
+import { clamp, damp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
 import type { Can, Farm, Sled } from './types.js';
 import { G, sled } from './models.js';
-import { heightAt, padSpot, pileSpot, pileN, PADCAP, PADZ, LOAD, HALL_H } from './terrain.js';
+import { heightAt, padSpot, pileSpot, pileN, PADCAP, PADZ, LOAD, HALL_H, PARK } from './terrain.js';
 import { YARD, DEPOT, FLOOR, parkSpot } from './world.js';
 
-const MAXS = 8, CAPI = 1200, LOADN = 6, VMAX = 11, HOVER = 1.15, CRUISE = 8.5, BAY_Y = HALL_H + .3; // BAY_Y: the hall's roof, sleds unload hovering over its opening
+const SMAX = 50, CAPI = 1200, LOADN = 6, VMAX = 11, HOVER = 1.15, CRUISE = 8.5, BAY_Y = HALL_H + .3; // BAY_Y: the hall's roof, sleds unload hovering over its opening
 interface Drop { c: THREE.Color; from: THREE.Vector3; to: THREE.Vector3; t: number }
 
 export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => number) {
@@ -19,15 +19,25 @@ export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => n
   inst.setColorAt(0, new THREE.Color('#fff'));
   const sleds: Sled[] = [], drops: Drop[] = [];
 
+  // the fleet: setting sleds (1..SMAX, default one per parking spot). Past the spots the sleds park in tiers, TIER higher over the same spots;
+  // a smaller fleet: the parked sled with the highest spot leaves (frame)
+  const TIER = 3.2, cap = () => { try { return window.CWFun ? clamp(window.CWFun.get('sleds'), 1, SMAX) : PARK.length; } catch (e) { return PARK.length; } };
+  const homeY = (S: Sled) => Math.floor(S.home / PARK.length) * TIER; // above the ground at its spot
+  let sid = 0;
   function newSled(): Sled {
-    const i = sleds.length, [x, z] = parkSpot(i), P = sled(); scene.add(P.g);
-    const S: Sled = { id: i + 1, P, x, z, y: heightAt(x, z) + HOVER, yaw: Math.atan2(DEPOT.x - x, DEPOT.z - z), v: 0, home: i, st: 'park', F: null, from: null, cargo: [], tm: 0, bay: false };
-    sleds.push(S); return S;
+    let i = 0; while (sleds.some(o => o.home === i)) i++; const [x, z] = parkSpot(i), P = sled(); scene.add(P.g);
+    const S: Sled = { id: ++sid, P, x, z, y: heightAt(x, z) + HOVER, yaw: Math.atan2(DEPOT.x - x, DEPOT.z - z), v: 0, home: i, st: 'park', F: null, from: null, cargo: [], tm: 0, bay: false };
+    S.y += homeY(S); sleds.push(S); return S;
   }
-  for (let i = 0; i < 3; i++) newSled();
+  for (let i = 0, n = Math.min(3, cap()); i < n; i++) newSled();
 
   /** A new canister from a tower: it hops onto the farm's pad (when the pad is full, it goes straight to the total). */
-  function emit(F: Farm, c: THREE.Color, from: THREE.Vector3) { if (F.q.length < PADCAP) F.q.push({ c, from, t: 0 }); }
+  function emit(F: Farm, c: THREE.Color, from: THREE.Vector3) { F.n = (F.n || 0) + 1; if (F.q.length < PADCAP) F.q.push({ c, from, t: 0 }); }
+  // how many sleds a farm gets at once: one per load on its pad and one per load it fills in 20 s (canisters a second, sampled every 4 s),
+  // up to MAXPER. Extra sleds wait over the pad, off to the side and up high, while one loads (holdAt)
+  const MAXPER = 4, want = (F: Farm) => Math.min(MAXPER, Math.max(1, Math.ceil(F.q.length / LOADN) + Math.floor((F.rate || 0) * 20 / LOADN)));
+  let rateT = 0;
+  const holdAt = (F: Farm, k: number) => F.grp.localToWorld(tgt.set(LOAD[0] + (k % 2 ? -4.5 : 4.5), 0, LOAD[1] + Math.floor(k / 2) * 3.5));
   /** Carried over from the last view: canisters waiting on this farm's pad. */
   function restore(F: Farm, cols: THREE.Color[]) { for (const c of cols) if (F.q.length < PADCAP) F.q.push({ c, from: null, t: 1 }); }
 
@@ -50,38 +60,46 @@ export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => n
 
   function frame(dt: number, t: number) {
     // send a parked sled (or a new one) to every pad with canisters and no sled on its way
+    rateT += dt; if (rateT >= 4) { for (const F of farms.values()) { const r = (F.n || 0) / rateT; F.rate = F.rate == null ? r : F.rate * .6 + r * .4; F.n = 0; } rateT = 0; }
+    const N = cap();
+    if (sleds.length > N) { const S = sleds.filter(o => o.st === 'park').sort((a, b) => b.home - a.home)[0]; if (S) { scene.remove(S.P.g); sleds.splice(sleds.indexOf(S), 1); } } // one a frame
     for (const F of farms.values()) {
-      if (F.dying !== null || F.sled || !F.q.length) continue;
+      if (F.dying !== null || !F.q.length) continue;
+      const mine = sleds.filter(S => S.F === F && (S.st === 'out' || S.st === 'load')).length;
+      // a sled more only for what the ones on their way will not take (LOADN each)
+      if (mine >= want(F) || (mine && F.q.length <= mine * LOADN)) continue;
       let best: Sled | null = null, bd = Infinity;
       for (const S of sleds) if (S.st === 'park') { const d = Math.hypot(S.x - F.grp.position.x, S.z - F.grp.position.z); if (d < bd) { bd = d; best = S; } }
-      if (!best && sleds.length < MAXS) best = newSled();
+      if (!best && sleds.length < N) best = newSled();
       if (best) { best.st = 'out'; best.F = F; best.from = F.id; F.sled = best; }
     }
     for (const S of sleds) {
       S.tm += dt;
-      if (S.F && S.F.dying !== null && (S.st === 'out' || S.st === 'load')) { S.F.sled = null; S.F = null; S.st = 'back'; }
-      if (S.st === 'out' && S.F) { S.F.grp.localToWorld(tgt.set(LOAD[0], 0, LOAD[1])); if (moveTo(S, tgt.x, tgt.z, dt)) { S.st = 'load'; S.tm = 0; } }
+      if (S.F && S.F.dying !== null && (S.st === 'out' || S.st === 'load')) { if (S.F.sled === S) S.F.sled = null; S.F = null; S.st = 'back'; }
+      if (S.st === 'out' && S.F) { const F = S.F, busy = sleds.find(o => o !== S && o.F === F && o.st === 'load');
+        if (busy) { const k = sleds.filter(o => o.F === F && o.st === 'out' && o.id < S.id).length, h = holdAt(F, k); moveTo(S, h.x, h.z, dt, heightAt(h.x, h.z) + 5); } // another one loads: wait off to the side
+        else { F.grp.localToWorld(tgt.set(LOAD[0], 0, LOAD[1])); if (moveTo(S, tgt.x, tgt.z, dt)) { S.st = 'load'; S.tm = 0; } } }
       else if (S.st === 'load' && S.F) {
         const F = S.F; const fx = F.grp.position.x, fz = F.grp.position.z; let dy = Math.atan2(fx - S.x, fz - S.z) - S.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; S.yaw += dy * Math.min(1, dt * 4);
         if (S.tm > (reduced ? 0 : .26)) {
           S.tm = 0;
           if (F.q.length && S.cargo.length < LOADN) { const k = F.q.length - 1, c = F.q.pop()!; S.cargo.push({ c: c.c, from: padWorld(F, k, new THREE.Vector3()), t: reduced ? 1 : 0 }); }
-          else { F.sled = null; S.F = null; S.st = 'back'; }
+          else { if (F.sled === S) F.sled = sleds.find(o => o !== S && o.F === F) || null; S.F = null; S.st = 'back'; }
         }
       } else if (S.st === 'back') {
         // one sled at a time over the roof opening; the others wait over their pads
         if (!S.bay && !sleds.some(o => o.bay)) S.bay = true;
         if (S.bay) { if (moveTo(S, YARD.x, YARD.z, dt, BAY_Y)) { S.st = 'unload'; S.tm = 0; } }
-        else { const [x, z] = parkSpot(S.home); moveTo(S, x, z, dt); }
+        else { const [x, z] = parkSpot(S.home); moveTo(S, x, z, dt, heightAt(x, z) + homeY(S)); }
       } else if (S.st === 'unload') {
         if (S.tm > (reduced ? 0 : .2)) {
           S.tm = 0; const c = S.cargo.pop();
           if (c) { if (!reduced) drops.push({ c: c.c, from: S.P.g.localToWorld(S.P.slots[S.cargo.length].clone()), to: pileTop(), t: 0 }); }
           else { S.st = 'home'; S.bay = false; S.from = null; }
         }
-      } else if (S.st === 'home') { const [x, z] = parkSpot(S.home); if (moveTo(S, x, z, dt)) S.st = 'park'; }
+      } else if (S.st === 'home') { const [x, z] = parkSpot(S.home); if (moveTo(S, x, z, dt, heightAt(x, z) + homeY(S))) S.st = 'park'; }
       if (S.st === 'park' || S.st === 'load' || S.st === 'unload' || (S.st === 'back' && !S.bay && S.v === 0 && S.y < heightAt(S.x, S.z) + HOVER + .3)) { // hovering in place, bobbing a little
-        const gy = (S.st === 'unload' ? BAY_Y : heightAt(S.x, S.z)) + HOVER + (reduced ? 0 : Math.sin(t * 2.1 + S.id) * .09);
+        const gy = (S.st === 'unload' ? BAY_Y : heightAt(S.x, S.z) + (S.st === 'park' ? homeY(S) : 0)) + HOVER + (reduced ? 0 : Math.sin(t * 2.1 + S.id) * .09);
         S.y = reduced ? gy : damp(S.y, gy, 5, dt);
       }
       S.P.g.position.set(S.x, S.y, S.z); S.P.g.rotation.y = S.yaw; S.P.g.rotation.z = reduced ? 0 : Math.sin(t * 1.3 + S.id) * .03;

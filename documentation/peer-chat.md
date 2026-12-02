@@ -58,7 +58,7 @@ Any session on this computer that can reach the session's pipe and key can then 
 
 ## Questions with choices
 
-When Claude asks a question with choices (AskUserQuestion) while a dashboard is open, the blue **Question for you** alert shows. Click it to open this panel with the question as a form. The question waits here until you answer it, even when you close the panel; the terminal and claude.ai show nothing meanwhile. Press Esc in the terminal to drop it there instead. See [Answer prompts from the dashboard](permission-hook.md#askuserquestion-choices-forms).
+When Claude asks a question with choices (AskUserQuestion) while a dashboard is open, the blue **Question for you** alert shows. Click it to open this panel with the question as a form. The question waits here for the **Question hold (seconds)** setting (default 60); the terminal shows nothing meanwhile. After that the terminal shows the form and this card stays as a read-only mirror until the session moves on. Press Esc in the terminal to drop it there instead. See [Answer prompts from the dashboard](permission-hook.md#askuserquestion-choices-forms).
 
 ## Remote Control
 

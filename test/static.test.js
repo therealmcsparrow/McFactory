@@ -34,6 +34,7 @@ test('settings: shops and shoppers is an office toggle, on by default', () => {
   assert.match(js, /dogWalkers: \[0, 20, 6\]/, 'dogWalkers 0..20 (6)');
   assert.match(js, /\['dogWalkers', 'Dog walkers, at most', 0, 20\]/, 'the Office group has the Dog walkers slider');
   assert.match(js, /kids: \[0, 16, 12\]/, 'kids 0..16 (12)');
+  for (const [k, g] of [['robots', 'Factory'], ['armouredCars', 'Office'], ['sleds', 'Dunes']]) assert.match(js, new RegExp(`\\['${k}', '[^']+', 1, 50\\]`), `the ${g} group has the ${k} slider, 1..50`);
   assert.match(js, /\['kids', 'Kids in the park, at most', 0, 16\]/, 'the Office group has the Kids slider');
   assert.match(js, /\['officeMax', 'Offices in town, at most', 12, 100\]/, 'the Office group has the Offices in town slider');
   assert.match(js, /\['shopWalkers', 'Shoppers on foot, at most', 0, 30\]/, 'the Office group has the Shoppers on foot slider');
@@ -68,10 +69,14 @@ test('settings: CWFun keeps numbers in range, with typed defaults, and saves the
   assert.deepEqual(seen.filter(s => s[0] !== 'officeMax'), [['shopCars', 7], ['shopWalkers', 0]]);
   assert.deepEqual(JSON.parse(JSON.stringify(events.slice(-2))), [{ key: 'shopCars', value: 7 }, { key: 'shopWalkers', value: 0 }], 'the cw-fun event carries numbers too');
   const saved = JSON.parse(store.get('cw.fun')); assert.equal(saved.patrols, 2, 'patrols saved too');
-  assert.deepEqual(Object.fromEntries(Object.entries(saved).filter(([k]) => k !== 'patrols' && k !== 'dogWalkers' && k !== 'kids' && k !== 'townsfolk')),{ breakdowns: true, robbery: false, shops: true, shopWalkers: 0, shopCars: 7, officeMax: 50 }, 'saved in this browser');
+  assert.deepEqual(Object.fromEntries(Object.entries(saved).filter(([k]) => k !== 'patrols' && k !== 'dogWalkers' && k !== 'kids' && k !== 'townsfolk' && k !== 'robots' && k !== 'armouredCars' && k !== 'sleds')),{ breakdowns: true, robbery: false, shops: true, shopWalkers: 0, shopCars: 7, officeMax: 50 }, 'saved in this browser');
   assert.equal(F.get('patrols'), 2, 'default: two patrol cars'); F.set('patrols', 9); assert.equal(F.get('patrols'), 4, 'at most four');
   assert.equal(F.get('dogWalkers'), 6, 'default: six dog walkers'); F.set('dogWalkers', 50); assert.equal(F.get('dogWalkers'), 20, 'at most twenty');
   assert.equal(F.get('kids'), 12, 'default: twelve kids'); F.set('kids', 40); assert.equal(F.get('kids'), 16, 'at most sixteen'); F.set('kids', -1); assert.equal(F.get('kids'), 0, '0: an empty playground');
+  // the fleets: default one per parking spot (robots 12, bank bays 16, sled spots 14), 1..50
+  assert.equal(F.get('robots'), 12, 'default: twelve robots'); F.set('robots', 80); assert.equal(F.get('robots'), 50, 'at most fifty robots'); F.set('robots', 0); assert.equal(F.get('robots'), 1, 'at least one robot');
+  assert.equal(F.get('armouredCars'), 16, 'default: sixteen armoured cars'); F.set('armouredCars', 51); assert.equal(F.get('armouredCars'), 50, 'at most fifty'); F.set('armouredCars', 4); assert.equal(F.get('armouredCars'), 4, 'fewer is allowed');
+  assert.equal(F.get('sleds'), 14, 'default: fourteen sleds'); F.set('sleds', 99); assert.equal(F.get('sleds'), 50, 'at most fifty sleds');
   assert.equal(F.get('townsfolk'), 24, 'default: 24 townsfolk'); F.set('townsfolk', 99); assert.equal(F.get('townsfolk'), 40, 'at most forty');
   assert.ok(classes.has('fun-off-robbery') && ![...classes].some(c => /shop(Walkers|Cars)/.test(c)), 'CSS hooks for toggles only');
 });

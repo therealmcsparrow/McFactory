@@ -5,15 +5,16 @@
 // no vehicle stands on them, no siren unit is on its way to them, and no vehicle would have to stop with its tail on a roundabout
 // (one on the ring, or too close to its line to stop before it): otherwise the walker waits at the kerb. A vehicle at a
 // roundabout's line also waits there while the zebra just past its exit is claimed (ringHold), so nobody stops on the ring.
+// At a lit junction the zebras have walkers' lights: a walker steps on only at green (roads.ts walkLight), and the rules above hold as well.
 // Siren units never stop for a zebra (walkers wait for them). The road net can change (OS.net.key): the zebras and the per-leg
 // lookups are then read again.
 //
 //   const X = makeCrossings(OS); X.pass(walker, x, z, ux, uz, ahead) → may it go on; X.stopAt(A, L) → where A stops, or null.
-import type { AnyVehicle, OfficeLeg } from './types.js';
+import type { AnyVehicle, Junction, OfficeLeg } from './types.js';
 import type { OSAtSportsCars } from './state.js';
 import type { Zebra } from './walknet.js';
 
-type CrossOS = Pick<OSAtSportsCars, 'vehs' | 'atL' | 'ringAt' | 'siren' | 'walks' | 'net' | 'simT'>;
+type CrossOS = Pick<OSAtSportsCars, 'vehs' | 'atL' | 'ringAt' | 'siren' | 'walks' | 'net' | 'simT' | 'walkLight'>;
 export interface ZebraStats {
   zebras: number; claimed: number; // zebras in town, claimed now
   stops: number; carWaitMax: number; standing: number; // vehicles that stopped for a zebra, the longest stop (s), stopped now
@@ -36,14 +37,17 @@ interface Hit { s0: number; s1: number; i: number } // along a leg: where it ent
 interface Clock { t0: number; last: number; i?: number } // i: the zebra a vehicle stands at
 
 export const LOOK = 1.5;
+const ZJ = 7.6; // a junction's zebra, from its centre (roads.ts)
 const HOLD = .5, KEEP = 2, TURN = 6, COMF = 3.5, MARGIN = .6, SIREN_M = 40, SCAN = 30;
 
 export function makeCrossings(OS: CrossOS): Crossings {
-  let Z: Zebra[] = [], key: unknown = null, until = new Float64Array(0), hits = new WeakMap<OfficeLeg, Hit[]>(), rings = new WeakMap<OfficeLeg, [number, number][]>();
+  let Z: Zebra[] = [], ZL: ([Junction, number] | null)[] = [], key: unknown = null, until = new Float64Array(0), hits = new WeakMap<OfficeLeg, Hit[]>(), rings = new WeakMap<OfficeLeg, [number, number][]>();
   const st = { stops: 0, carWaitMax: 0, waits: 0, walkWaitMax: 0, ringHolds: 0 }, carW = new Map<AnyVehicle, Clock>(), walkW = new Map<object, Clock>(), held = new Map<AnyVehicle, Clock>(), got = new Map<object, [number, number]>(); // got: walker -> [zebra, when it was let on]
   const mayC = new Map<number, boolean>(), why: Record<string, number> = {}, no = (k: string) => { why[k] = (why[k] || 0) + 1; return false; }; let mayT = -1; // why: frames a walker was kept at the kerb, by reason
   const q = { x: 0, z: 0, i: 0 };
-  function sync() { if (OS.net.key === key) return; key = OS.net.key; Z = (OS.walks().zebras || []).slice(); until = new Float64Array(Z.length); hits = new WeakMap(); rings = new WeakMap(); got.clear(); }
+  function sync() { if (OS.net.key === key) return; key = OS.net.key; Z = (OS.walks().zebras || []).slice();
+    // a zebra over an arm of a lit junction has walkers' lights (roads.ts walkLight): its junction and the axis of the lanes it crosses
+    ZL = Z.map(([cx, cz, ux]) => { const J = (OS.net.J || []).find(j => j.lit && Math.abs(Math.hypot(cx - j.x, cz - j.z) - ZJ) < .5); return J ? [J, Math.abs(ux) > .5 ? 0 : 1] : null; }); until = new Float64Array(Z.length); hits = new WeakMap(); rings = new WeakMap(); got.clear(); }
   const inside = (i: number, x: number, z: number, pad: number) => { const [cx, cz, ux, uz, hl, hw] = Z[i], dx = x - cx, dz = z - cz; return Math.abs(dx * ux + dz * uz) < hl + pad && Math.abs(dz * ux - dx * uz) < hw + pad; };
   const zAt = (x: number, z: number, pad: number) => { for (let i = 0; i < Z.length; i++) if (inside(i, x, z, pad)) return i; return -1; };
   const busy = (i: number) => until[i] > OS.simT;
@@ -76,7 +80,8 @@ export function makeCrossings(OS: CrossOS): Crossings {
     const w = walkW.get(who);
     if (i < 0) { got.delete(who); if (w) done(who, w); return true; }
     const on = zAt(x, z, .2) === i, g = got.get(who);
-    if (on || (g && g[0] === i && now - g[1] < KEEP) || may(i)) { if (on || !g || g[0] !== i) got.set(who, [i, now]); until[i] = Math.max(until[i], now + HOLD); if (w) done(who, w); return true; }
+    const L = ZL[i], red = !!L && OS.walkLight(L[0], L[1]) === 'r' && (no('light'), true); // at a lit junction only on the walkers' green
+    if (on || (g && g[0] === i && now - g[1] < KEEP) || (!red && may(i))) { if (on || !g || g[0] !== i) got.set(who, [i, now]); until[i] = Math.max(until[i], now + HOLD); if (w) done(who, w); return true; }
     if (!w || now - w.last > 1) { walkW.set(who, { t0: now, last: now }); st.waits++; } else w.last = now;
     return false; }
   function done(who: object, w: Clock) { st.walkWaitMax = Math.max(st.walkWaitMax, w.last - w.t0); walkW.delete(who); }
