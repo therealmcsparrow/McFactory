@@ -34,7 +34,9 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
   // a car on its way out of the side car park (reversing out of its spot or driving down the aisle): the drive runs up that aisle, so it waits on the in road
   // how many cars for this office are on the drive (past the in road) and have not claimed their slot yet: the back of the building holds DRQ
   const DRQ = 3, onDrive = (T: ArmouredCar, F: Office) => trucks.filter(O => O !== T && O.F === F && O.st === 'out' && !O.cl && !O.ghost && O.z < F.oz + SVZ - 1 && O.z > F.oz + BDZ - 3 && Math.abs(O.x - F.ox) < SLIPX + 2).length;
-  const lotBusy = (F: Office) => vehs.some(O => O.F === F && O.kind !== 'truck' && !O.ghost && (O as { st?: string }).st === 'out' && O.x > F.ox + LOTX - 2 && O.x < F.ox + LOTK + 1 && O.z > F.oz + LOTZ(NSIDE - 1) - 6 && O.z < F.oz + SVZ - 1);
+  // (one still waiting in its spot does not count: it waits there until no car for this office is near the in road, traffic.ts canLeave, so
+  // the armoured car at the in road would wait for it for good)
+  const lotBusy = (F: Office) => vehs.some(O => O.F === F && O.kind !== 'truck' && !O.ghost && !O.parked && (O as { st?: string }).st === 'out' && O.x > F.ox + LOTX - 2 && O.x < F.ox + LOTK + 1 && O.z > F.oz + LOTZ(NSIDE - 1) - 6 && O.z < F.oz + SVZ - 1);
   // every car claims its slot at the west end of the drive behind the building, first come first served: free once no other car holds it or has
   // claimed it (and, for the front slot, the rear car has gone: it leaves through the front slot). Until then it waits there, and the cars after
   // it queue behind it along the back of the building; front0 counts only a car that has claimed
@@ -59,7 +61,9 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
     leftOut(L, BOX, STZ, T, r); leftIn(L, T, r);
     T.cl = false; on(L, F.ox + SLIPX, F.oz + SVZ + 2.4, () => onDrive(T, F) < DRQ, null, null, true, 'drivefull'); // waits on the in road only while the back of the drive is full
     on(L, F.ox + SLIPX, F.oz + SVZ + 2.4, () => !vehs.some(O => O.F === F && (O as { cm?: boolean }).cm) && !lotBusy(F), null, null, true, 'side');
-    on(L, F.ox - SLIPX + BDR + .3, F.oz + BDZ, () => { if (T.cl) return true; if (!slotFree(T, F)) return false; T.cl = true; T.q = false; return true; }, null, null, true, 'slotq').fx = true; // claims its slot at the back corner, before it turns down the west side // waits on the in road while a car from the side car park comes out of its spot or down to the forecourt lane (sports-car.ts)
+    // only the car at the head of the queue claims (near 2: a car queued behind another stands at least 3.5 m back). A rear-slot car that
+    // claimed from behind would hold out the front-slot car before it, which it cannot pass: both would wait for good
+    on(L, F.ox - SLIPX + BDR + .3, F.oz + BDZ, () => { if (T.cl) return true; if (!slotFree(T, F)) return false; T.cl = true; T.q = false; return true; }, null, 2, true, 'slotq').fx = true; // claims its slot at the back corner, before it turns down the west side // waits on the in road while a car from the side car park comes out of its spot or down to the forecourt lane (sports-car.ts)
     // (the out road is only a few metres from the avenue roundabout: the keep-clear box where it joins makes it wait until there is room past it, see traffic.ts)
     T.inb = true; T.legs.push(L); return true;
   }

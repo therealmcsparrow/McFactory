@@ -108,17 +108,21 @@ export function makePolice(OS: OSAtPolice) {
   }
   function crewIn(U: PoliceUnit) { const S = U.S, k = S.s; for (let i = 0; i < (U.sw ? 2 : 1); i++) { const f = mkFolk(U.sw ? 'swat' : 'cop', U.b + .95, S.bz + k * (-.4 + i * .7), 0); walk(f, [[U.b + .95, S.bz + k * 2.1], [S.door[0], S.door[1] + k * (-.1 + i * .3)]], vanish); } } // the crew walks in
 
-  // traffic police: a jam (a vehicle held > 5 s, or 3 or more standing behind each other) brings one patrol car. It stops on the shoulder behind
-  // the queue, the officer stands at the lane edge and waves waiting vehicles on one at a time (they may pass a wait without side effects; never through another vehicle)
+  // traffic police: a jam brings one patrol car. It stops on the shoulder behind the queue, the officer stands at the lane edge and waves waiting
+  // vehicles on one at a time (they may pass a wait without side effects; never through another vehicle). A jam is a queue whose front vehicle has
+  // stood still for longer than JAM_T: a queue at a red light, a zebra or a give-way line clears within one light cycle (red lasts up to ~18 s), so
+  // it is not one (JAM_T stays under the 25 s after which a vehicle stuck behind another fades out)
   const pol: PoliceState = { ph: 'idle', tk: 0, cool: 0, jam: null, force: null, U: null, off: null, quiet: 0, t0: 0, waved: 0, n: 0, mv: 0 };
+  const JAM_T = 20;
   const frontOf = (A: AnyVehicle) => { let f = A; for (let n = 0; f.by && f.by.v < .05 && n < 40; n++) f = f.by; return f; };
+  const jammed = (A: AnyVehicle) => { const f = frontOf(A); return f.v < .05 && (f.wt || 0) > JAM_T; };
   function jamFind() {
     const f0 = pol.force; pol.force = null; const C = vehs.filter(A => !A.unit && !A.scene && !A.ghost && A.leg && !A.leg.rev && A.k > .5);
     const dJ = (A: { x: number; z: number }, J: { x: number; z: number }) => Math.hypot(A.x - J.x, A.z - J.z); let J: { x: number; z: number; rot: number } | null | undefined = null, mem: AnyVehicle[] = [];
     if (f0) { const P = { x: f0[0], z: f0[1] }; J = C.filter(A => pub(A.x, A.z) && dJ(A, P) < 30).sort((a, b) => dJ(a, P) - dJ(b, P))[0] || null;
       if (J) mem = C.filter(A => A !== J && frontOf(A) === J); else { const s = nearS(P.x, P.z); J = s && pub(s.x, s.z) ? { x: s.x, z: s.z, rot: s.h } : { x: P.x, z: P.z, rot: 0 }; } }
     else { const Q = new Map<AnyVehicle, Set<AnyVehicle>>(); for (const A of C) if (A.v < .05 && ((A.wt || 0) > 5 || A.stuck > 5)) { const f = frontOf(A); if (!Q.has(f)) Q.set(f, new Set([f])); Q.get(f)!.add(A); }
-      let best: Set<AnyVehicle> | null = null, bf: AnyVehicle | null = null; for (const [f, S] of Q) if ((S.size >= 3 || [...S].some(A => A.stuck > 5)) && (!best || S.size > best.size)) { best = S; bf = f; }
+      let best: Set<AnyVehicle> | null = null, bf: AnyVehicle | null = null; for (const [f, S] of Q) if (jammed(f) && (!best || S.size > best.size)) { best = S; bf = f; }
       if (!best) return null; const L = [...best].sort((a, b) => dJ(a, bf!) - dJ(b, bf!)); J = L.find(A => C.includes(A) && pub(A.x, A.z)); if (!J) return null; mem = L.filter(A => A !== J); }
     const sj = Math.sin(J.rot), cj = Math.cos(J.rot); let D = 0; for (const A of mem) if ((A.x - J.x) * sj + (A.z - J.z) * cj < 0) D = Math.max(D, dJ(A, J) + A.off);
     for (const far of f0 ? [30, 60] : [30]) for (let lane = 0; lane < 2; lane++) { let best: LaneSample | null = null, ba = Infinity; // the stop: behind the queue tail on the same straight, nearest first; on the shoulder, else (no shoulder, e.g. along the bank fence) in the lane itself
@@ -182,7 +186,7 @@ export function makePolice(OS: OSAtPolice) {
       if (!U) { pol.cool = OS.simT + 10; return; } pol.U = U; pol.ph = 'out'; pol.t0 = OS.simT; pol.n++; }
     else if (pol.ph === 'out' && OS.simT - pol.t0 > 90) { pol.U!.ret = true; pol.ph = 'back'; } // never got there: give up when it does
     else if (pol.ph === 'post') { const o = pol.off!, U = pol.U!, s = U.spot!; let quiet = true, best = null;
-      for (const A of vehs) { if (A.unit || A.scene || A.ghost || A.parked || Math.hypot(A.x - o.x, A.z - o.z) > 25) continue; if ((A.stuck > 5 || (A.wt || 0) > 3) && frontOf(A) !== U.A) quiet = false; // cars stopped behind a patrol car in the lane do not count
+      for (const A of vehs) { if (A.unit || A.scene || A.ghost || A.parked || Math.hypot(A.x - o.x, A.z - o.z) > 25) continue; if (A.v < .05 && jammed(A) && frontOf(A) !== U.A) quiet = false; // still jammed (a queue at a red light is not); cars stopped behind a patrol car in the lane do not count
         if (o.pose === 'wave' && A.v < .05 && (A.wt || 0) > 1 && !A.by && A.leg && !A.leg.rev && (!best || A.wt! > best.wt!) && clearAhead(A) && !vehs.some(O => O !== A && !O.ghost && !O.parked && O.v > .3 && Math.hypot(O.x - A.x, O.z - A.z) < 10)) best = A; } // nothing on the move close by either
       if (best && !vehs.some(A => A.wave! > OS.simT && A.v < 1)) { best.wave = OS.simT + 4; pol.waved++; } // one at a time: the next only once the last one rolls
       pol.quiet = quiet ? pol.quiet + .5 : 0;

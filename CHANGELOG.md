@@ -2,6 +2,19 @@
 
 All notable changes to this project are listed here.
 
+## 0.1.13 - 2026-12-02
+
+### Added
+
+-   Office view: right-click a car and pick **Drive** to get it moving. A car blocked by another vehicle fades out and comes back where there is room; a car waiting at a light or a give-way line is waved on.
+-   Chat forms open in a centered modal.
+
+### Fixed
+
+-   Office view traffic:
+    -   Armoured cars no longer get stuck at an office's entrance. Three cases where an armoured car and another car waited for each other for good are gone: two armoured cars queued on the service drive, and an armoured car at the in road with a car leaving the side car park.
+    -   Police only come for a real jam, not for a queue at a red light.
+
 ## 0.1.12 - 2026-11-24
 
 ### Fixed

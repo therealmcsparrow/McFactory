@@ -40,7 +40,9 @@ export function makeSportsCars(OS: OSAtSportsCars) {
   // on its way out waits short of it until nothing is coming in there, then claims it (cm) and the next one in waits at the in road until it is past
   const side = (spot: number) => spot >= NSPOT;
   const sideOut = (F: Office) => vehs.some(O => O.F === F && (O as SportsCar).cm);
-  const inZone = (F: Office) => vehs.some(O => O.inb && O.F === F && !side((O as SportsCar).spot) && O.x > F.ox + 5 && O.x < F.ox + SLIPX + 1.6 && O.z > F.oz + SPOTZ - 1 && O.z < F.oz + STZ - 3);
+  // (not an armoured car: it goes straight on up the aisle, never into the forecourt spots, and waits at the in road while a side car is on its
+  // way out, armoured-car.ts lotBusy; counted here, the two would wait for each other for good)
+  const inZone = (F: Office) => vehs.some(O => O.inb && O.F === F && O.kind !== 'truck' && !side((O as SportsCar).spot) && O.x > F.ox + 5 && O.x < F.ox + SLIPX + 1.6 && O.z > F.oz + SPOTZ - 1 && O.z < F.oz + STZ - 3);
   const motoGeo = (vr: number, ride: boolean) => { const m = G.moto[vr % G.moto.length]; return ride ? m.ride : m.park; };
   const body = (kind: AgentRide, vr: number, role: string, ride: boolean) => kind === 'car' ? mesh(G.car, carMat(role)) : kind === 'moto' ? mesh(motoGeo(vr, ride), VC) : mesh(G[kind][vr % G[kind].length], VC);
   /** A motorcycle shows its rider while it rides, and stands without one when parked. */

@@ -201,7 +201,21 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
 
   // one step back out of a person's desk view: their office building (not the whole site)
   const parentOf = (kind: PickKind, id: string) => { if (kind !== 'agent') return null; const P = who(id), a = agentIndex.get(id), F = P ? P.f : a && bldgs.get(a.projectId); return F ? { kind: 'project', id: F.id } : null; };
-  return { sync, frame, layoutLabels() { }, focusOf, anchorOf, hover() { }, home, parentOf, robotAt: () => null, driveRobot: () => false, unfocus, onFloor: (id: string) => bldgs.has(id),
+  // right-click a car: "Drive" (stage.ts menu). Held by another vehicle it fades out, drives on unseen and comes back where there is room (the
+  // stuck escape of traffic.ts, now); held at a wait (a red light, a give-way line) it is waved on for 4 s, as a traffic officer would
+  const vid = new WeakMap<AnyVehicle, number>(); let nVid = 0; const idOf = (A: AnyVehicle) => { let i = vid.get(A); if (i == null) vid.set(A, i = ++nVid); return i; };
+  const NAMES: Record<string, string> = { car: 'Car', truck: 'Armoured car', police: 'Patrol car' };
+  const drivable = (A: AnyVehicle) => !A.unit && !A.scene && !A.parked && !A.ghost && !!A.leg && !A.leg.rev && A.k > .5;
+  function robotAt(cx: number, cy: number) { // the vehicle under a screen point (by projected distance), or null
+    const v = new THREE.Vector3(), W = innerWidth, H = innerHeight; let best: AnyVehicle | null = null, bd = Math.max(22, 30 * camera.zoom) ** 2;
+    for (const A of vehs) { if (A.ghost || A.parked || A.k < .5) continue; v.set(A.x, .5, A.z).project(ctx.view); if (v.z > 1) continue;
+      const d = ((v.x + 1) / 2 * W - cx) ** 2 + ((1 - v.y) / 2 * H - cy) ** 2; if (d < bd) { bd = d; best = A; } }
+    if (!best) return null; const ok = drivable(best);
+    return { id: idOf(best), canDrive: ok, label: NAMES[best.kind] || 'Vehicle', why: ok ? undefined : best.unit ? 'Police cars drive on their own' : 'This vehicle is busy and cannot drive now' };
+  }
+  function driveRobot(id: number) { const A = vehs.find(O => vid.get(O) === id); if (!A || !drivable(A)) return false;
+    if (A.by) { A.ghost = true; A.gt = 0; A.stuck = 0; A.by = null; } else A.wave = OS.simT + 4; return true; }
+  return { sync, frame, layoutLabels() { }, focusOf, anchorOf, hover() { }, home, parentOf, robotAt, driveRobot, unfocus, onFloor: (id: string) => bldgs.has(id),
     clickAt: (x: number, y: number) => peek.clickAt(x, y), pointerAt: (x: number, y: number) => peek.pointerAt(x, y),
     lineSlots: (id: string) => { const t = taskById(id); if (!t || t.closed) return null; const s = new Set<string>(); for (const P of people.values()) if (P.a.taskId === id) { s.add(P.a.id); if (P.ids) for (const i of P.ids) s.add(i); } return s; } };
 }

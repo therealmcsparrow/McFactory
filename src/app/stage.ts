@@ -172,16 +172,16 @@ export function startApp(buildScene: (ctx: SceneCtx) => SceneApi, o: AppOptions)
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; down = null;
     const p = pickAt(); if (p) api.focus(p.kind, p.id); else S?.clickAt?.(e.clientX, e.clientY);
   });
-  // right-click a transport robot: a small menu with "Drive" (nudges a robot out of a jam)
+  // right-click a transport robot (factory) or a car (office): a small menu with "Drive" (nudges it out of a jam)
   const rmenu = document.createElement('div'); rmenu.id = 'rmenu'; rmenu.setAttribute('role', 'menu'); rmenu.hidden = true; document.body.append(rmenu);
   const closeMenu = () => { if (!rmenu.hidden) { rmenu.hidden = true; rmenu.textContent = ''; } };
   let rdown: [number, number] | null = null; canvas.addEventListener('pointerdown', e => { if (e.button === 2) rdown = [e.clientX, e.clientY]; });
   canvas.addEventListener('contextmenu', e => {
     const dragged = rdown && Math.hypot(e.clientX - rdown[0], e.clientY - rdown[1]) > 5; rdown = null;
     const r = dragged ? null : S?.robotAt?.(e.clientX, e.clientY); if (!r) { closeMenu(); return; } e.preventDefault(); down = null;
-    rmenu.textContent = ''; const t = document.createElement('div'); t.className = 'rm-t'; t.textContent = 'Transport robot ' + r.id; rmenu.append(t);
+    rmenu.textContent = ''; const t = document.createElement('div'); t.className = 'rm-t'; t.textContent = r.label ?? 'Transport robot ' + r.id; rmenu.append(t);
     const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = 'Drive';
-    if (!r.canDrive) { b.disabled = true; b.title = 'Only a robot that is out on the road can drive'; }
+    if (!r.canDrive) { b.disabled = true; b.title = r.why ?? 'Only a robot that is out on the road can drive'; }
     b.addEventListener('click', () => { S.driveRobot(r.id); closeMenu(); });
     rmenu.append(b); rmenu.hidden = false;
     const w = rmenu.offsetWidth, h = rmenu.offsetHeight; rmenu.style.left = Math.min(e.clientX, innerWidth - w - 8) + 'px'; rmenu.style.top = Math.min(e.clientY, innerHeight - h - 8) + 'px';
