@@ -259,6 +259,18 @@ function projOf(dir) {
 }
 function decodeDir(d) { const parts = d.split(/-+/).filter(Boolean); return parts[parts.length - 1] || d; }
 function baseName(cwd) { const s = String(cwd).replace(/[\\/]+$/, ''); const parts = s.split(/[\\/]/); return parts[parts.length - 1] || s; }
+// the main project folder of a working folder: a Claude Code worktree (<repo>/.claude/worktrees/<name>) belongs to <repo>; otherwise the
+// nearest folder up from it that holds .git (a subfolder of a repo belongs to the repo), and when that .git is a file pointing into
+// <repo>/.git/worktrees/<name> (a git worktree), <repo>. No repo: the folder itself. Cached: it reads the disk once per folder
+const rootCache = new Map();
+function mainRoot(cwd) { const k = String(cwd).replace(/[\\/]+$/, ''); if (rootCache.has(k)) return rootCache.get(k);
+  let r = k; const m = /^(.*?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/].*)?$/.exec(k); if (m) r = m[1];
+  else for (let d = k, i = 0; d && i < 40; i++) { let st = null; try { st = fs.statSync(path.join(d, '.git')); } catch { }
+    if (st) { r = d; if (st.isFile()) try { const w = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/][^\\/\r\n]+\s*$/m.exec(fs.readFileSync(path.join(d, '.git'), 'utf8')); if (w) r = path.resolve(d, w[1]); } catch { } break; }
+    const up = path.dirname(d); if (up === d) break; d = up; }
+  if (rootCache.size > 500) rootCache.clear(); rootCache.set(k, r); return r; }
+// the folder Claude Code was started in, written the way its ~/.claude/projects directory is named
+const dirKey = cwd => String(cwd).replace(/[^a-zA-Z0-9]/g, '-');
 
 function agentOf(kind, projDir, sessionId, subId) {
   const id = kind === 'main' ? 's-' + sessionId : 'a-' + subId;
@@ -377,7 +389,10 @@ function handleLine(f, line) {
   }
   if (o.cwd || o.gitBranch) {
     const p = projOf(a.projDir);
-    if (o.cwd && (!p.cwd || f.kind === 'main')) { p.cwd = o.cwd; p.name = baseName(o.cwd); }
+    if (o.cwd && (!p.cwd || f.kind === 'main')) p.cwd = o.cwd;
+    // the name is the main project's folder: taken from the folder the session started in (its projects directory), not from wherever it
+    // has cd'd since; a worktree is named after its repository (mainRoot). Until a line from that folder is seen, the first cwd stands in
+    if (o.cwd && (!p.root || (!p.home && dirKey(o.cwd) === p.dir))) { p.home = dirKey(o.cwd) === p.dir; p.root = mainRoot(o.cwd); p.name = baseName(p.root); }
     if (o.gitBranch) p.branch = o.gitBranch;
   }
   if (o.slug && !a.slug) a.slug = o.slug;
@@ -674,7 +689,7 @@ function buildSnapshot(hours) {
   }
   // disambiguate equal names
   const seen = new Map(); for (const p of projMap.values()) seen.set(p.name, (seen.get(p.name) || 0) + 1);
-  for (const p of projMap.values()) if (seen.get(p.name) > 1 && p.cwd) { const parts = p.cwd.split(/[\\/]/).filter(Boolean); p.name = parts.slice(-2).join('/'); }
+  for (const p of projMap.values()) { const r = projOf(p.id).root || p.cwd; if (seen.get(p.name) > 1 && r) { const parts = r.split(/[\\/]/).filter(Boolean); p.name = parts.slice(-2).join('/'); } }
   out.projects = [...projMap.values()].sort((a, b) => b.lastActivity - a.lastActivity);
   for (const p of out.projects) p.tasks.sort((a, b) => a.startedAt - b.startedAt);
   out.events.sort((a, b) => b.t - a.t); out.events = out.events.slice(0, 80);
