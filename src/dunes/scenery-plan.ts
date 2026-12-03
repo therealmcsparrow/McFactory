@@ -47,5 +47,26 @@ export function raceTime(): number {
   return t;
 }
 
+// ── the campfire outside the cantina: on open ground near its door, clear of every street, pavement, building, pad and
+// ministory (the caller says what is blocked), with room for its logs and the folk round it. The folk's walks, the guards'
+// beats and the stories all treat it as one obstacle of radius CAMP.r.
+/** r: the fire's obstacle (logs, the folk sitting round it); seat: how far from the fire they sit. */
+export const CAMP = { r: 2.2, seat: 1.5 };
+/** What is in the way of the fire, from the town's data: obs (every building, pad, road obstacle and ministory), the park's posts, and the roadway and pavement tests. */
+export interface CampDeps { obs: unknown[]; inside(o: never, x: number, z: number, m: number): boolean; park: [number, number][]; onRoad(x: number, z: number, m: number): boolean }
+export const campBlocked = (D: CampDeps) => (x: number, z: number, m: number) =>
+  D.obs.some(o => D.inside(o as never, x, z, m)) || D.park.some(([px, pz]) => Math.hypot(px - x, pz - z) < m + 1) || D.onRoad(x, z, m) || [0, 1, 2, 3, 4, 5, 6, 7].some(i => D.onRoad(x + Math.cos(i * Math.PI / 4) * m, z + Math.sin(i * Math.PI / 4) * m, 0));
+/** The nearest free spot to the door [x, z]: blocked(x, z, m) says whether a disc of radius m there would touch anything in the way; maxR keeps it inside the town. */
+export function campfireSpot(door: [number, number], maxR: number, blocked: (x: number, z: number, m: number) => boolean): [number, number] | null {
+  const c: [number, number, number][] = [];
+  for (let x = door[0] - 14; x <= door[0] + 14; x += .5) for (let z = door[1] - 14; z <= door[1] + 14; z += .5) c.push([x, z, Math.hypot(x - door[0], z - door[1])]);
+  c.sort((a, b) => a[2] - b[2]);
+  for (const [x, z] of c) {
+    if (Math.hypot(x, z) > maxR || blocked(x, z, CAMP.r)) continue;
+    let ok = true; for (let k = 0; k < 5 && ok; k++) { const a = k / 5 * Math.PI * 2 + .3; ok = !blocked(x + Math.cos(a) * CAMP.seat, z + Math.sin(a) * CAMP.seat, .4); }
+    if (ok) return [x, z];
+  }
+  return null;
+}
 /** Folk are indoors from soon after the wall comes in sight until the dust has thinned behind it. */
 export const shelterAt = (t: number) => t >= 5 && t < STORM.rise + STORM.rage + 6;

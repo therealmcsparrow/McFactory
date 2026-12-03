@@ -7,6 +7,7 @@ import { guard, type FigureParts } from './models.js';
 import { makeNav, inside, TOWN_OBS, TOWN_SPOTS, GARRISON, GARRISON_DOOR } from './terrain.js';
 import { planBeats, beatPath, clearOfStories } from './plan.js';
 import { townStoryObs } from './stories.js';
+import { campfireObs } from './campfire-spot.js';
 
 type P2 = [number, number];
 export const MAXG = 8;
@@ -15,7 +16,7 @@ interface Guard { P: FigureParts; i: number; path: P2[]; stopIdx: number[]; wait
 export function makeGuards(ctx: SceneCtx, count: () => number) {
   const { scene, reduced } = ctx;
   // round the ministories too, and never sent to stand on one
-  const sobs = townStoryObs(), nav = makeNav([...TOWN_OBS, ...sobs], .5), beats = planBeats(clearOfStories(TOWN_SPOTS, sobs, inside), GARRISON_DOOR, GARRISON.a, MAXG);
+  const sobs = [...townStoryObs(), ...campfireObs()], nav = makeNav([...TOWN_OBS, ...sobs], .5), beats = planBeats(clearOfStories(TOWN_SPOTS, sobs, inside), GARRISON_DOOR, GARRISON.a, MAXG);
   const walks = beats.map(b => ({ ...beatPath(nav.route, GARRISON_DOOR, b), waits: b.stops.map(s => s.wait) }));
   const guards: Guard[] = [];
   function make(i: number): Guard {

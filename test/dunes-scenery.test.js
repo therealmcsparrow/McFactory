@@ -10,7 +10,7 @@ const DIST = path.join(__dirname, '..', 'dist', 'dunes');
 const data = f => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(DIST, f), 'utf8')));
 const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
 
-const KEYS = ['sandstorm', 'herd', 'race'];
+const KEYS = ['sandstorm', 'herd', 'race', 'nightsky'];
 for (const k of KEYS) {
   test(`settings: "${k}" has a default of on and a row in the Dunes group`, () => {
     assert.ok(new RegExp(`DEF: Record<string, boolean> = \\{[^}]*\\b${k}: true`).test(settings), `${k} is missing from DEF`);
@@ -86,4 +86,31 @@ test('race: the bikes start on a grid, never go backwards, and all finish their 
     assert.ok(P.raceDist(i, P.raceTime()) >= total, `bike ${i} has finished`);
   }
   assert.ok(P.raceTime() > 40 && P.raceTime() < 200, 'a race of a minute or two');
+});
+
+test('campfire: the spot by the cantina is clear of streets, pavements, buildings, pads and stories, and walkers route round it', async () => {
+  const [P, T, PL] = await Promise.all([data('scenery-plan.js'), data('terrain.js'), data('plan.js')]);
+  const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };
+  const sobs = PL.storyObs(PL.planStories(T.BUILDINGS, deps), T.BUILDINGS);
+  const b = T.BUILDINGS.find(q => q.k === 'cantina'); assert.ok(b, 'the town has a cantina');
+  const door = [b.x + Math.sin(b.a) * (b.d / 2 + 1.1), b.z + Math.cos(b.a) * (b.d / 2 + 1.1)];
+  const blocked = P.campBlocked({ obs: [...T.TOWN_OBS, ...T.ROAD_OBS, ...sobs], inside: T.inside, park: T.PARK, onRoad: (x, z, m) => T.roadAt(x, z, m) || T.paveAt(x, z, m) });
+  const spot = P.campfireSpot(door, T.SETTLE_R - 4, blocked); assert.ok(spot, 'there is room for a fire');
+  const [x, z] = spot, R = P.CAMP.r;
+  assert.ok(Math.hypot(x - b.x, z - b.z) < 16, 'outside the cantina');
+  assert.ok(Math.hypot(x, z) + R < T.SETTLE_R, 'in town');
+  for (const o of [...T.TOWN_OBS, ...T.ROAD_OBS, ...sobs]) assert.ok(!T.inside(o, x, z, R), 'clear of every building, pad, story and their margins');
+  for (const [px, pz] of T.PARK) assert.ok(Math.hypot(px - x, pz - z) > R, 'clear of the parked ships\' posts');
+  for (const { a, hw } of T.TOWN_STREETS.radial) { const c = Math.cos(a), s = Math.sin(a); assert.ok(!(x * c + z * s > T.TOWN_STREETS.rings[0][0] - R && Math.abs(-x * s + z * c) < hw + R), 'not in or against a sled street'); }
+  assert.ok(!T.roadAt(x, z, R) && !T.paveAt(x, z, R), 'not on a roadway or pavement');
+  // walkers go round it: no leg of any route between town spots passes through the fire's circle
+  const nav = T.makeStreetNav([...T.TOWN_OBS, ...T.PARK.map(([px, pz]) => ({ x: px, z: pz, r: 1 })), ...sobs, { x, z, r: R }], .2);
+  let routes = 0;
+  for (let i = 0; i < T.TOWN_SPOTS.length; i += 2) for (let j = 1; j < T.TOWN_SPOTS.length; j += 3) {
+    const A = T.TOWN_SPOTS[i], B = T.TOWN_SPOTS[j]; if (Math.hypot(A[0] - x, A[1] - z) < R || Math.hypot(B[0] - x, B[1] - z) < R) continue;
+    const rt = nav.route(A[0], A[1], B[0], B[1]); if (!rt) continue; routes++;
+    const pts = [[A[0], A[1]], ...rt];
+    for (let k = 1; k < pts.length; k++) { const [ax, az] = pts[k - 1], [bx, bz] = pts[k], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); assert.ok(Math.hypot(ax + dx * u - x, az + dz * u - z) > R - .05, 'a route keeps out of the fire'); }
+  }
+  assert.ok(routes > 40, `${routes} routes checked`);
 });

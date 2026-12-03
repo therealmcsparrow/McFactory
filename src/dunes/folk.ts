@@ -8,6 +8,7 @@ import type { SceneCtx } from '../common/types.js';
 import { G, mat, part } from './models.js';
 import { makeStreetNav, BUILDINGS, roadAt, pathAt, pathLen, inside, TOWN_OBS, TOWN_SPOTS, PARK } from './terrain.js';
 import { townStoryObs } from './stories.js';
+import { campfireObs } from './campfire-spot.js';
 import { clearOfStories } from './plan.js';
 
 type P2 = [number, number];
@@ -96,7 +97,7 @@ const BODY = .2, NAV_M = .2; // a walker's radius (two people stay 2 * BODY apar
 export function makeFolk(ctx: SceneCtx, count: () => number, sleds: () => readonly { x: number; z: number }[] = () => []) {
   const { scene, reduced } = ctx;
   // a pad is drawn .9 across; the ministories' figures, tables and counters stand where they are (walkers go round them)
-  const sobs = townStoryObs(), obs = [...TOWN_OBS, ...PARK.map(([x, z]) => ({ x, z, r: 1 })), ...sobs];
+  const sobs = [...townStoryObs(), ...campfireObs()], obs = [...TOWN_OBS, ...PARK.map(([x, z]) => ({ x, z, r: 1 })), ...sobs];
   const nav = makeStreetNav(obs, NAV_M); // keeps to the pavements, crossing a street only straight across
   // only spots there is a way to (a route from the plaza spot nearest the hall), and not on a story
   const way = (ax: number, az: number, bx: number, bz: number) => nav.route(ax, az, bx, bz) !== null;
