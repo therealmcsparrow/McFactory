@@ -1,11 +1,12 @@
 // Now and then a few hover-bikes line up at a start line on the outer ring and race laps round the planet, each in its
 // own lane, with a surge here and there; when the last has finished they are gone. The ring (scenery-plan.ts) is outside
 // the town, the farms and the warden and crawler rings, with no rocks in it. Scenery: it shows no data. Off with the
-// "Hover-bike race" setting, and with reduced motion; the Race button starts one now.
+// "Hover-bike race" setting, and with reduced motion; the Race button starts one now and the camera
+// rides along with the leader (until the race is over or the user moves the camera).
 import * as THREE from 'three';
 import type { SceneCtx } from '../common/types.js';
 import { heightAt } from './terrain.js';
-import { RACE, RACE_LANES, RACE_N, raceAt, raceDist, raceTime } from './scenery-plan.js';
+import { RACE, RACE_LANES, RACE_N, raceAt, raceDist, racePack, raceTime } from './scenery-plan.js';
 import { hoverBike, type BikeParts } from './bike.js';
 
 const PAINT = ['#c24a2b', '#2f7fb5', '#d6a82b', '#5b9a4a'], RIDER = ['#2a2a2e', '#e8e2d4', '#7a4a5e', '#46525e'];
@@ -21,7 +22,9 @@ export function makeRace(ctx: SceneCtx, on: () => boolean) {
 
   function start(force: boolean) {
     a0 = Math.random() * Math.PI * 2; t = 0;
-    if (force) { const [x, z] = raceAt(a0, 0, -8); ctx.flyTo(new THREE.Vector3(x, 0, z), { zoom: 1.1 }); }
+    if (!force) return; // the Race button: fly to the grid, then ride along with the leader until the race is over (or the user takes the camera)
+    const [x, z] = racePack(a0, 0); ctx.flyTo(new THREE.Vector3(x, 0, z), { zoom: 1.1 });
+    const p = new THREE.Vector3(); ctx.follow(() => { if (t < 0) return null; const [px, pz] = racePack(a0, t); return p.set(px, 0, pz); });
   }
   function frame(dt: number, tm: number) {
     if (t < 0) { root.visible = false; if (reduced || !on()) return; wait -= dt; if (wait <= 0) start(false); return; }

@@ -88,6 +88,22 @@ test('race: the bikes start on a grid, never go backwards, and all finish their 
   assert.ok(P.raceTime() > 40 && P.raceTime() < 200, 'a race of a minute or two');
 });
 
+test('race: the camera point (Race button) stays on the ring next to the leader, glides without jumps and waits at the finish line', async () => {
+  const P = await data('scenery-plan.js');
+  const total = P.RACE.laps * 2 * Math.PI * P.RACE.r, T = P.raceTime(), a0 = 2.1;
+  let last = null;
+  for (let t = 0; t <= T; t += .25) {
+    const [x, z] = P.racePack(a0, t);
+    assert.ok(Math.abs(Math.hypot(x, z) - P.RACE.r) < 1, `on the ring at t=${t}`);
+    const near = P.RACE_LANES.some((l, i) => { const [bx, bz] = P.raceAt(a0, l, P.raceDist(i, t)); return Math.hypot(bx - x, bz - z) < 12; });
+    if (t < T - 30) assert.ok(near, `a bike in the picture at t=${t}`);
+    if (last) assert.ok(Math.hypot(x - last[0], z - last[1]) < P.RACE.speed * 1.4 * .25, `no jump at t=${t}`);
+    last = [x, z];
+  }
+  const [fx, fz] = P.raceAt(a0, 0, total);
+  assert.ok(Math.hypot(last[0] - fx, last[1] - fz) < 1, 'at the end it waits at the finish line');
+});
+
 test('campfire: the spot by the cantina is clear of streets, pavements, buildings, pads and stories, and walkers route round it', async () => {
   const [P, T, PL] = await Promise.all([data('scenery-plan.js'), data('terrain.js'), data('plan.js')]);
   const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };

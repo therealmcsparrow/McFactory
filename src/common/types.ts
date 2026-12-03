@@ -82,6 +82,9 @@ export interface SceneCtx {
   /** Fly the camera (target, and optionally its position and zoom) as a focus does; flying() is true until it lands. */
   flyTo(target: THREE.Vector3, o?: { toPos?: THREE.Vector3; zoom?: number; dur?: number }): void;
   flying(): boolean;
+  /** Keep the camera on a moving point (the target glides to get() every frame, the view keeps its angle and zoom) once any
+   *  flight has landed; it ends when get() returns null, when the user moves the camera, or with any flyTo. null ends it now. */
+  follow(get: (() => THREE.Vector3 | null) | null): void;
   /** The HUD boards; scenes use hud.tip() for their own HTML overlays. */
   hud: HUD;
 }

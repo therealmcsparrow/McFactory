@@ -40,6 +40,13 @@ export const RACE_LANES = [-1.9, -.65, .65, 1.9], RACE_N = RACE_LANES.length;
 const PACE = [1.03, .98, 1.05, 1];
 /** How far round bike i has come t seconds after the start (m; negative on the grid behind the line, 5 m a row), at its own pace with a surge now and then. */
 export const raceDist = (i: number, t: number) => RACE.speed * PACE[i] * t + 6 * (Math.sin(t * .4 + i * 2) - Math.sin(i * 2)) - i * 5;
+/** Where the camera looks when the Race button is pressed, t seconds in: on the middle of the ring a little behind the
+ *  leader, so the leader and whoever is on its tail are in the picture; once the leader is through, it waits at the finish
+ *  line for the rest. The leader's distance is the most of all the bikes', so the point glides and never jumps. */
+export function racePack(a0: number, t: number): [number, number] {
+  const total = RACE.laps * 2 * Math.PI * RACE.r, lead = Math.max(...RACE_LANES.map((_, i) => raceDist(i, t)));
+  const [x, z] = raceAt(a0, 0, Math.min(lead - 6, total)); return [x, z];
+}
 /** Seconds until the last bike has finished its laps. */
 export function raceTime(): number {
   const total = RACE.laps * 2 * Math.PI * RACE.r; let t = 0;
