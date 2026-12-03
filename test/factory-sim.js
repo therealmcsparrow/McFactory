@@ -8,24 +8,32 @@ const nodeModule = require('node:module');
 const { pathToFileURL } = require('node:url');
 
 const noop = () => { };
-const canvas2d = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop: noop }) : noop)), set: (t, k, v) => { t[k] = v; return true; } });
+const canvas2d = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop: noop }) : k === 'measureText' ? () => ({ width: 40 }) : noop)), set: (t, k, v) => { t[k] = v; return true; } });
 function el() {
   const e = { style: { setProperty: noop }, dataset: {}, children: [], classList: { add: noop, remove: noop, toggle: noop, contains: () => false }, hidden: false,
-    appendChild(c) { return c; }, remove: noop, addEventListener: noop, removeEventListener: noop, setAttribute: noop, getAttribute: () => null, querySelector: () => null, querySelectorAll: () => [],
+    appendChild(c) { return c; }, remove: noop, addEventListener: noop, removeEventListener: noop, setAttribute: noop, getAttribute: () => null, querySelector: () => el(), querySelectorAll: () => [],
     getContext: () => canvas2d(), getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }), width: 0, height: 0, innerHTML: '', textContent: '' };
   return e;
 }
 
+let hooked = false;
+async function register() {
+  if (hooked) return; hooked = true;
+  const hooks = pathToFileURL(path.join(__dirname, 'factory-loader.mjs')); // sync in-thread hooks where Node has them (module.register is deprecated), else the loader thread
+  if (nodeModule.registerHooks) nodeModule.registerHooks(await import(hooks.href)); else nodeModule.register(hooks);
+}
+/** Import one built module (e.g. 'factory/shift.js') for its pure helpers; three resolves like in the sim. */
+async function importDist(rel) { await register(); return import(pathToFileURL(path.join(__dirname, '..', 'dist', rel)).href); }
+
 let loaded = null;
 async function load() {
   if (loaded) return loaded;
-  const hooks = pathToFileURL(path.join(__dirname, 'factory-loader.mjs')); // sync in-thread hooks where Node has them (module.register is deprecated), else the loader thread
-  if (nodeModule.registerHooks) nodeModule.registerHooks(await import(hooks.href)); else nodeModule.register(hooks);
+  await register();
   const THREE = await import('three');
   const w = globalThis;
   w.window = w; w.document = { createElement: el, querySelector: () => null, getElementById: () => null, body: el(), fonts: null };
   w.innerWidth = 1280; w.innerHeight = 800;
-  w.DashSim = { fmt: {}, MODELS: {}, state: { projects: [] }, roleColor: () => '#c9a77a', effortColor: () => '#fff', effortInfo: () => ({ label: '' }), ensureModel: () => ({ color: '#fff' }) };
+  w.DashSim = { fmt: new Proxy({}, { get: () => () => '' }), MODELS: {}, state: { projects: [] }, byProject: () => [], totals: () => ({ tokens: 0 }), byRole: () => [], roleColor: () => '#c9a77a', effortColor: () => '#fff', effortInfo: () => ({ label: '' }), ensureModel: () => ({ color: '#fff' }) };
   w.CWFun = { v: { robots: 50, breakdowns: false }, get(k) { return this.v[k]; }, on: noop };
   w.sessionStorage = { getItem: () => null, setItem: noop, removeItem: noop };
   w.addEventListener = noop;
@@ -84,4 +92,4 @@ function runLoad(sim, { minutes = 5, docks = 12, keep = 8, dt = 1 / 30, sample =
     overlapSamples: over, minGap: +minGap.toFixed(2), jams };
 }
 
-module.exports = { createSim, runLoad };
+module.exports = { createSim, runLoad, importDist };

@@ -1,0 +1,88 @@
+'use strict';
+// Pure logic of the factory scenery modules (src/factory/shift.ts, drone.ts, train.ts, cat.ts): routes keep clear of halls and
+// robot roads, schedules and target choices, track geometry, and each module's settings key. Layout constants are copied from
+// layout.ts / roads.ts on purpose: if the layout moves, these tests say the scenery has to follow.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { importDist } = require('./factory-sim');
+
+const OX1 = 23.1, CW = 25, CD = 27, XP = 11.7, HX = 8.5, PITCH = 3.2, SD = 2.4, ZR = 13.5, ZG = 6.75, ZT = CD + 8, ROUT = 2.2, LANE_HALF = 1.25;
+const CX1 = OX1 - XP - 1.7, CX2 = OX1 + CW - XP - 1.7;
+const SLOTS = [[-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [-2, 0], [2, 0], [-2, -1], [2, -1], [-2, 1], [2, 1]];
+const slot = k => { const [i, j] = SLOTS[k], s = Math.sign(i), c = Math.abs(i); return { ox: s * (OX1 + (c - 1) * CW), oz: j * CD, d: s < 0 ? 1 : -1 }; };
+const hallD = n => n * PITCH + 1.8 + SD;
+const world = (f, lx, lz) => [f.ox + f.d * lx, f.oz + f.d * lz];
+/** Robot-road obstacles in world coordinates: road strips (centre line, half width) and roundabout discs. */
+const ROADS = (() => {
+  const strips = [], discs = [];
+  for (const s of [-1, 1]) {
+    for (const cx of [CX1, CX2]) strips.push({ x0: s * cx, z0: -ZT, x1: s * cx, z1: ZT });
+    for (const z of [-ZR, ZR]) strips.push({ x0: s * CX1, z0: z, x1: s * CX2, z1: z });
+    for (const cx of [CX1, CX2]) for (const z of [-ZT, -ZR, ZR, ZT]) discs.push({ x: s * cx, z, r: ROUT });
+    for (const z of [-ZG, ZG]) discs.push({ x: s * CX1, z, r: ROUT });
+  }
+  strips.push({ x0: -CX1, z0: ZR, x1: CX1, z1: ZR }, { x0: -CX1, z0: -ZR, x1: CX1, z1: -ZR });
+  return { strips, discs };
+})();
+const segDist = (px, pz, s) => { const dx = s.x1 - s.x0, dz = s.z1 - s.z0, l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((px - s.x0) * dx + (pz - s.z0) * dz) / l2)); return Math.hypot(px - s.x0 - u * dx, pz - s.z0 - u * dz); };
+const roadClear = (x, z) => Math.min(...ROADS.strips.map(s => segDist(x, z, s) - LANE_HALF), ...ROADS.discs.map(c => Math.hypot(x - c.x, z - c.z) - c.r));
+const hallDist = (f, D, x, z) => { const dx = Math.abs((x - f.ox) * f.d) , lx = (x - f.ox) * f.d, lz = (z - f.oz) * f.d; return Math.max(-HX - lx, lx - HX, Math.abs(lz) - D / 2); }; // > 0: outside that hall's footprint (box lx -HX..HX)
+const samples = (pts, step = .25) => { const out = []; for (let i = 1; i < pts.length; i++) { const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step)); for (let k = 0; k <= n; k++) out.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]); } return out; };
+
+test('settings: the scenery modules each have a toggle that their module reads', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
+  for (const [key, file] of [['shift', 'shift.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
+    assert.ok(new RegExp(`\\['${key}', '`).test(src), `${key} is in the Factory settings group`);
+    assert.ok(new RegExp(`${key}: true`).test(src), `${key} defaults to on`);
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'factory', file), 'utf8').includes(`'${key}'`), `${file} reads ${key}`);
+  }
+});
+
+// ── 1. shift change
+test('shift: the clock-out and clock-in walks stay beside their hall, clear of every hall and robot road', async () => {
+  const S = await importDist('factory/shift.js');
+  for (let k = 0; k < SLOTS.length; k++) for (let n = 0; n <= 6; n++) { // (0 lines: an empty project's hall)
+    const f = slot(k), D = hallD(n), r = S.shiftRoutes(f.d, D);
+    assert.ok(r.out.length >= 2 && r.inn.length >= 2, 'both walks have legs');
+    for (const [name, pts] of [['out', r.out], ['inn', r.inn], ['hut', [...r.hut, r.hut[0]]]]) {
+      for (const [x, z] of samples(pts.map(p => world(f, p.x, p.z)))) {
+        const lx = (x - f.ox) * f.d; if (name !== 'hut' && lx > -HX - .05) continue; // the door leg starts inside the wall
+        assert.ok(roadClear(x, z) > .3, `slot ${k} n ${n} ${name}: (${x.toFixed(1)}, ${z.toFixed(1)}) is ${roadClear(x, z).toFixed(2)} m from a road`);
+        for (let m = 0; m < SLOTS.length; m++) assert.ok(hallDist(slot(m), hallD(6), x, z) > (m === k ? .1 : 0), `slot ${k} n ${n} ${name}: (${x.toFixed(1)}, ${z.toFixed(1)}) is inside hall ${m}`);
+      }
+    }
+    for (const p of r.hut) assert.ok(Math.abs(p.z) <= D / 2, 'the hut stands beside its own hall');
+    for (const pts of [r.out, r.inn]) for (let i = 1; i < pts.length; i++) assert.ok(pts[i].x === pts[i - 1].x || pts[i].z === pts[i - 1].z, 'legs run along an axis');
+  }
+});
+
+test('shift: the delay between shifts, the hall choice and the hand-over are deterministic', async () => {
+  const S = await importDist('factory/shift.js');
+  assert.ok(S.shiftDelay(0) >= 45 && S.shiftDelay(1) <= 150 && S.shiftDelay(0) < S.shiftDelay(1), 'a shift change every minute or two');
+  assert.equal(S.pickHall([], null, .5), null, 'no hall, no shift');
+  assert.equal(S.pickHall(['a'], 'a', .5), 'a', 'a lone hall may repeat');
+  assert.notEqual(S.pickHall(['a', 'b', 'c'], 'b', .5), 'b', 'not the same hall twice in a row');
+  assert.equal(S.pickHall(['a', 'b', 'c'], null, 0), 'a'); assert.equal(S.pickHall(['a', 'b', 'c'], null, .999), 'c');
+  const ph = S.shiftPhase(0); assert.equal(ph.name, 'siren');
+  assert.equal(S.shiftPhase(S.SIREN_T + .1).name, 'swap'); assert.equal(S.shiftPhase(S.SIREN_T + S.SWAP_T + .1).name, 'done');
+});
+
+// ── headless smoke: the built scene with two empty halls (one sim per process, so all the scenery smoke checks share it)
+const mkProject = (id, n) => ({ id, name: id, cwd: '', branch: '', color: '#88aaff', tasks: [], lastActivity: n, needsHuman: 0 });
+let simP = null;
+const withHalls = () => simP || (simP = (async () => { const { createSim } = require('./factory-sim'); const sim = await createSim({ robots: 4 });
+  sim.api.sync({ projects: [mkProject('p1', 2), mkProject('p2', 1)], events: [], now: Date.now(), startedAt: 0, hours: 1, loading: false, ready: true }, [], new Map(), true); return sim; })());
+
+test('shift (scene): a shift runs end to end on a real hall, the workers keep to the strip behind it, and it ends cleanly', async () => {
+  const { fac } = await withHalls(), sh = fac.shift;
+  assert.equal(sh.info().running, false);
+  assert.ok(sh.now(), 'a shift starts when asked');
+  assert.equal(sh.now(), false, 'only one shift at a time');
+  const seen = [];
+  for (let t = 0; t < 40 && sh.info().running; t += .1) { fac.step(.1); for (const w of sh.info().workers) seen.push(w.at); }
+  assert.ok(seen.length > 10, 'workers were seen walking');
+  assert.equal(sh.info().running, false, 'the shift is over within the time budget');
+  for (const [x, , z] of seen) assert.ok(roadClear(x, z) > .25, `a worker at (${x}, ${z}) stayed off the roads`);
+});
