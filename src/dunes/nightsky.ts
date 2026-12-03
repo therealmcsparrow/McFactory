@@ -44,13 +44,17 @@ export function makeNightSky(ctx: SceneCtx, on: () => boolean) {
 
   // shooting stars: a thin bright streak over the view, along a screen direction, for under a second
   const ortho = camera as THREE.OrthographicCamera;
-  const streak = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false }));
+  const streak = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#cfeeff', transparent: true, opacity: 0, depthWrite: false, depthTest: false, fog: false }));
   streak.visible = false; streak.renderOrder = 10; streak.frustumCulled = false; scene.add(streak);
   let star = -1, sx = 0, sy = 0, sang = 0, wait = 15 + Math.random() * 20, shown = 0;
   const v = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3(), q = new THREE.Quaternion(), qz = new THREE.Quaternion();
   const inView = (x: number, z: number) => { v.set(x, 1, z).project(camera); return Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2; };
   const SPAN = 1.1, DUR = .9; // how much of the view's height it crosses; how long
-  function launch() { star = 0; sx = (Math.random() * 1.2 - .6); sy = .3 + Math.random() * .5; sang = Math.PI * (1.15 + Math.random() * .4); }
+  /** Down and to one side (never straight down, which reads as a beam), starting on the other side of the view. */
+  function launch() {
+    const left = Math.random() < .5, a = Math.PI * (1.12 + Math.random() * .22);
+    star = 0; sang = left ? a : 3 * Math.PI - a; sx = (.1 + Math.random() * .5) * (left ? 1 : -1); sy = .3 + Math.random() * .5;
+  }
   function frame(dt: number, t: number) {
     const ok = on();
     root.visible = ok && !!spot && inView(root.position.x, root.position.z);
@@ -74,7 +78,7 @@ export function makeNightSky(ctx: SceneCtx, on: () => boolean) {
     const px = sx * w / 2 + dx * m, py = sy * h / 2 + dy * m;
     streak.position.copy(camera.position).addScaledVector(right, px).addScaledVector(up, py).addScaledVector(v, -50);
     q.copy(camera.quaternion); qz.setFromAxisAngle(new THREE.Vector3(0, 0, 1), sang); streak.quaternion.copy(q).multiply(qz);
-    streak.scale.set(L * (.4 + k), h * .004, 1); (streak.material as THREE.MeshBasicMaterial).opacity = Math.sin(k * Math.PI) * .95; streak.visible = true; shown++;
+    streak.scale.set(L * (.4 + k), h * .009, 1); (streak.material as THREE.MeshBasicMaterial).opacity = Math.sin(k * Math.PI) * .95; streak.visible = true; shown++;
   }
   /** A shooting star now (probes). */
   const force = () => { if (reduced || !on() || star >= 0) return false; launch(); return true; };
