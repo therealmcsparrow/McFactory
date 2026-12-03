@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part } from './models.js';
-import { heightAt, DUEL_SPOTS } from './terrain.js';
+import { heightAt, DUEL_SPOTS, duelEnds } from './terrain.js';
 
 const AMBER = '#ffb347', CYAN = '#5ff2ff', HUB = .85, TAU = Math.PI * 2;
 /** A fighter: g stands on the sand and turns (yaw), air lifts it (jumps), pivot turns it about its middle (flips,
@@ -138,8 +138,9 @@ export function makeDuel(ctx: SceneCtx, on: () => boolean) {
     const s = at ? [at] : seen();
     if (!s.length) return false;
     [cx, cz] = s[Math.floor(Math.random() * s.length)];
-    const r = Math.hypot(cx, cz), radial = Math.random() < .5; ax = radial ? cx / r : -cz / r; az = radial ? cz / r : cx / r; // walk in along or across the gap
-    A.x = cx - ax * 9; A.z = cz - az * 9; B.x = cx + ax * 9; B.z = cz + az * 9; psi = Math.atan2(-az, -ax); spin = Math.random() < .5 ? 1 : -1;
+    // walk in across the gap, one from each side (never from the town side: the landing bays are that way)
+    const ends = duelEnds([cx, cz]), sw = Math.random() < .5 ? 1 : 0; [A.x, A.z] = ends[sw]; [B.x, B.z] = ends[1 - sw];
+    ax = (B.x - A.x) / 18; az = (B.z - A.z) / 18; psi = Math.atan2(-az, -ax); spin = Math.random() < .5 ? 1 : -1;
     for (const F of both) { F.fade = 0; F.beam.scale.y = .001; F.body.position.y = 0; F.body.rotation.x = 0; F.arm.rotation.set(-.9, 0, 0); F.th = -.9; F.rz = 0; pose0(F); scene.add(F.g); }
     loser = Math.random() < .5 ? A : B; phase = 'walk'; pt = 0; move = null; finale = false; moves = 0; clashes = 0; return true;
   }

@@ -163,6 +163,21 @@ test('the town: streets lined with rows of houses, bars on the plaza, nothing ov
   }
 });
 
+test('duels: on the open sand between the town and the inner farms, clear of the landing bays and the farms', async () => {
+  const T = await load();
+  const farmR = Math.min(...T.SLOTS.map(s => Math.hypot(s.x, s.z)));
+  const farmObs = T.SLOTS.flatMap(s => T.farmObs(s));
+  for (const spot of T.DUEL_SPOTS) {
+    const [a, b] = T.duelEnds(spot), pts = [spot, a, b];
+    for (const [x, z] of pts) {
+      const r = Math.hypot(x, z);
+      assert.ok(r > T.SETTLE_R + 5 && r < farmR - 5, `duel point ${x.toFixed(1)},${z.toFixed(1)} at r ${r.toFixed(1)} is not between the town and the farms`);
+      for (const [px, pz] of T.PORTS) assert.ok(Math.hypot(x - px, z - pz) > T.PORT_R + 8, `duel point ${x.toFixed(1)},${z.toFixed(1)} by a landing bay`);
+      for (const o of farmObs) assert.ok(!T.inside(o, x, z, 3), `duel point ${x.toFixed(1)},${z.toFixed(1)} on a farm`);
+    }
+  }
+});
+
 test('sled lanes: a lane each way on every avenue, a one-way plaza ring, all clear of the buildings and pavements', async () => {
   const T = await load();
   // a sled is 1.1 wide: its middle keeps .55 from everything sleds keep clear of (and from the parking pads and the mast)

@@ -220,8 +220,13 @@ export function farmObs(s: Slot): Obs[] {
 }
 /** Guard post i (0..3): a line beside the pad, in front of the homestead door; world [x, z]. */
 export const postSpot = (s: Slot, i: number) => farmToWorld(s, 2.8 + i * .9, HOMEZ - 6.4);
-/** Where a duel may happen: open sand in the gaps between the inner farms (not the garrison's gap). */
-export const DUEL_SPOTS: [number, number][] = [0, 1, 3, 4, 5].map(i => { const a = (i + .5) / 6 * Math.PI * 2 + .4; return [Math.cos(a) * 54, Math.sin(a) * 54]; });
+/** Where a duel may happen: the open sand on the outskirts, halfway between the town's edge and the inner farms, in the gaps
+ * between those farms (not the garrison's gap). Three gaps have a landing bay in town straight in from them: the fighters
+ * never come in from the town side, see duelEnds. */
+const DUEL_R = (SETTLE_R + RINGS[0][0]) / 2;
+export const DUEL_SPOTS: [number, number][] = [0, 1, 3, 4, 5].map(i => { const a = (i + .5) / 6 * Math.PI * 2 + .4; return [Math.cos(a) * DUEL_R, Math.sin(a) * DUEL_R]; });
+/** Where the two fighters of a duel at this spot walk in from: 9 m either side of it, across the gap (never along the radius). */
+export const duelEnds = ([x, z]: [number, number]): [[number, number], [number, number]] => { const r = Math.hypot(x, z), ux = -z / r * 9, uz = x / r * 9; return [[x - ux, z - uz], [x + ux, z + uz]]; };
 /** Obstacles for walkers, for the farms in these slots: one circle round the whole settlement, the farms, the duel grounds. */
 export const walkObs = (slots: number[]): Obs[] => [{ x: 0, z: 0, r: SETTLE_R + 1 }, ...DUEL_SPOTS.map(([x, z]) => ({ x, z, r: 3 })), ...slots.flatMap(i => farmObs(SLOTS[i]))];
 
