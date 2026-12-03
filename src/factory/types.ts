@@ -127,7 +127,7 @@ export interface Robot extends Agv {
   Ms: MergePt[]; mi: number; J: BoxHold[]; born: number; dying: number; idle: number; ph: number; q: THREE.Quaternion; t: number;
   s: number; pi: number; path: Path; to: StopRef; wait: boolean; back: number; force: number; nextDrop: number;
   RB?: RbVisit[]; blk?: Mover | null;
-  broken?: boolean; shoulder?: boolean; towed?: boolean; ry?: number; pitch?: number; stillT?: number; unstuck?: number;
+  broken?: boolean; shoulder?: boolean; towed?: boolean; ry?: number; pitch?: number; stillT?: number; holdT?: number; relaxT?: number; unstuck?: number;
   why?: string; rpT?: number; dropT?: number; took?: boolean; isTruck?: false;
 }
 /** The tow truck (vehicles/tow-truck.ts). It shares the robots' driving helpers; shoulder/towed never apply to it. */
