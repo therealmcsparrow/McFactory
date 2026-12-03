@@ -62,6 +62,7 @@
       "../../dist/factory/arms.js": "web/factory/arms.js",
       "../../dist/factory/crates.js": "web/factory/crates.js",
       "../../dist/factory/crew.js": "web/factory/crew.js",
+      "../../dist/factory/drone.js": "web/factory/drone.js",
       "../../dist/factory/focus.js": "web/factory/focus.js",
       "../../dist/factory/frame.js": "web/factory/frame.js",
       "../../dist/factory/halls.js": "web/factory/halls.js",

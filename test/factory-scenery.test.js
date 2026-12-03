@@ -33,7 +33,7 @@ const samples = (pts, step = .25) => { const out = []; for (let i = 1; i < pts.l
 
 test('settings: the scenery modules each have a toggle that their module reads', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
-  for (const [key, file] of [['shift', 'shift.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
+  for (const [key, file] of [['shift', 'shift.ts'], ['drone', 'drone.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
     assert.ok(new RegExp(`\\['${key}', '`).test(src), `${key} is in the Factory settings group`);
     assert.ok(new RegExp(`${key}: true`).test(src), `${key} defaults to on`);
     assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'factory', file), 'utf8').includes(`'${key}'`), `${file} reads ${key}`);
@@ -69,6 +69,31 @@ test('shift: the delay between shifts, the hall choice and the hand-over are det
   assert.equal(S.shiftPhase(S.SIREN_T + .1).name, 'swap'); assert.equal(S.shiftPhase(S.SIREN_T + S.SWAP_T + .1).name, 'done');
 });
 
+// ── 2. inspection drone
+test('drone: it goes to a hall with an error, otherwise any hall at random', async () => {
+  const D = await importDist('factory/drone.js');
+  assert.equal(D.pickTarget([], new Set(), null, .5), null, 'no hall, no target');
+  assert.equal(D.pickTarget(['a', 'b', 'c'], new Set(['b']), null, .01), 'b', 'the errored hall wins whatever the dice say');
+  assert.equal(D.pickTarget(['a', 'b', 'c'], new Set(['b', 'c']), null, .99), 'c', 'among several errors the dice choose');
+  assert.equal(D.pickTarget(['a', 'b', 'c'], new Set(['gone']), null, 0), 'a', 'an error on a hall that is gone is ignored: random');
+  assert.equal(D.pickTarget(['a', 'b', 'c'], new Set(), null, .99), 'c', 'no error signal: random');
+  assert.notEqual(D.pickTarget(['a', 'b', 'c'], new Set(), 'b', .5), 'b', 'random picks avoid the hall just visited');
+  assert.equal(D.pickTarget(['a', 'b'], new Set(['a']), 'a', .5), 'a', 'a hall still in error is revisited');
+  assert.ok(D.droneDelay(0) >= 25 && D.droneDelay(1) <= 90 && D.droneDelay(0) < D.droneDelay(1));
+});
+
+test('drone: the sweep stays over its hall, from end to end and back, and the flight is straight legs', async () => {
+  const D = await importDist('factory/drone.js');
+  for (const Dp of [3.5, 10, 23.4]) {
+    let lo = 9, hi = -9;
+    for (let u = 0; u <= 1; u += .01) { const z = D.sweepZ(u, Dp); lo = Math.min(lo, z); hi = Math.max(hi, z); assert.ok(Math.abs(z) <= Dp / 2 + 1e-9, 'inside the hall length'); }
+    assert.ok(lo < -Dp / 2 + 1 && hi > Dp / 2 - 1, 'it covers the whole line');
+    assert.ok(Math.abs(D.sweepZ(0, Dp) - D.sweepZ(1, Dp)) < 1e-9, 'it ends where it began');
+  }
+  const legs = D.droneLegs(1, 23.4); assert.ok(legs.length >= 3);
+  for (const l of legs) assert.ok(l.y >= D.DRONE_H - 1e-9 || l.park, 'it flies above the roof line (halls are 3.9 high plus the open roof)');
+});
+
 // ── headless smoke: the built scene with two empty halls (one sim per process, so all the scenery smoke checks share it)
 const mkProject = (id, n) => ({ id, name: id, cwd: '', branch: '', color: '#88aaff', tasks: [], lastActivity: n, needsHuman: 0 });
 let simP = null;
@@ -85,4 +110,16 @@ test('shift (scene): a shift runs end to end on a real hall, the workers keep to
   assert.ok(seen.length > 10, 'workers were seen walking');
   assert.equal(sh.info().running, false, 'the shift is over within the time budget');
   for (const [x, , z] of seen) assert.ok(roadClear(x, z) > .25, `a worker at (${x}, ${z}) stayed off the roads`);
+});
+
+const failEv = (p) => ({ id: 'e1', t: 1, type: 'failed', agentId: 'a', projectId: p, level: 'error', text: '' });
+test('drone (scene): an error event sends it to that hall, it sweeps and leaves; with no error it still picks a hall', async () => {
+  const { fac, api } = await withHalls(), dr = fac.drone;
+  assert.equal(dr.info().running, false);
+  api.sync({ projects: [mkProject('p1', 2), mkProject('p2', 1)], events: [failEv('p1')], now: Date.now(), startedAt: 0, hours: 1, loading: false, ready: true }, [failEv('p1')], new Map(), false);
+  assert.ok(dr.now(), 'it launches'); assert.equal(dr.info().hall, 'p1', 'to the hall that had the error');
+  const seen = []; for (let t = 0; t < 90 && dr.info().running; t += .1) { fac.step(.1); if (dr.info().at) seen.push(dr.info().at); }
+  assert.ok(seen.length > 50, 'it was seen flying'); assert.equal(dr.info().running, false, 'it flies off and is done');
+  for (const [, y] of seen) assert.ok(y >= 5.9, 'above the halls');
+  assert.ok(dr.now(), 'again'); assert.ok(['p1', 'p2'].includes(dr.info().hall), 'with no error left it picks a hall at random');
 });

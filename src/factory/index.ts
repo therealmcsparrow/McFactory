@@ -23,6 +23,7 @@ import { makeSync } from './sync.js';
 import { makeFrame } from './frame.js';
 import { makeFocus } from './focus.js';
 import { makeShiftChange } from './shift.js';
+import { makeInspectionDrone } from './drone.js';
 import { carryOnLeave, takeCarry, type Carry } from '../app/carry.js';
 
 export function buildScene(ctx: SceneCtx) {
@@ -42,6 +43,7 @@ export function buildScene(ctx: SceneCtx) {
   Object.assign(FS, makeFocus(FS)); // labels, focus, camera framing
   // ── scenery (each wraps FS.frame itself, so it runs inside the frame the app and the probe both call; shows no data)
   const shift = makeShiftChange(FS); // shift change: siren, canteen hut, a fresh crew
+  const drone = makeInspectionDrone(FS); // inspection drone: sweeps a hall (one with an error, else at random)
   // ── loads in transit across a view switch (app/carry.ts): the last view's loads go onto the docks after the first sync, ours are handed on when the page goes ──
   { const s0 = FS.sync; let carry: Carry | null = takeCarry();
     FS.sync = (st, ev, d, i) => { s0(st, ev, d, i); if (!carry) return; for (const [id, cols] of carry) { const f = FS.facs.get(id); if (f) for (const h of cols) FS.dockCrate(f.dock, new THREE.Color(h)); } carry = null; };
@@ -51,7 +53,7 @@ export function buildScene(ctx: SceneCtx) {
   window.__fac = {
     stats: () => { let queued = 0, carried = 0, dropping = 0; for (const dk of docks) if (dk) queued += dk.queue.length; for (const c of cr) if (!c.dead) { if (c.st === 'deck' || c.st === 'agv') carried++; else if (c.st === 'drop') dropping++; }
       return Object.assign({ queued, carried, dropping, robots: robots.length, want: FS.fleetWant, arms: arms.size, factories: facs.size, lines: lineIdx.size, crates: cr.length }, stats); },
-    ms: () => FS.frameMs, simT: () => FS.simT, shift,
+    ms: () => FS.frameMs, simT: () => FS.simT, shift, drone,
     path: (id: number) => { const r = robots.find(r => r.id === id); return r && r.path ? { s: r.s, pts: r.path.pts.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]), cum: r.path.cum.map(v => +v.toFixed(1)) } : null; },
     step(sec: number, dt = 1 / 30) { for (let n = Math.round(sec / dt); n > 0; n--) frame(dt, FS.simT); }, // test hook: advance the simulation without rendering
     armList: () => [...arms.values()].map(A => ({ id: A.a.id, st: A.a.status, kind: A.a.kind, line: A.line.id, si: A.si, lv: !!A.leaving, cy: A.cycling, dr: A.dropped })), dyingN: () => dyingArms.size,
