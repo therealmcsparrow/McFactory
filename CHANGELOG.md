@@ -2,6 +2,41 @@
 
 All notable changes to this project are listed here.
 
+## 0.1.15 - 2026-12-03
+
+### Added
+
+-   Office view:
+    -   Armoured cars drive a loop round the back of the bank. They unload behind the bank and park in the bays only to wait. The yard lanes are marked for the loop, there are no traffic lights near the bank, and billboards show the bank and depot totals.
+    -   A lunch food truck parks by the park. People walk over, queue on the sidewalk and carry boxes back.
+    -   Window cleaners: a gondola slides down an office face and wipes each row of windows.
+    -   A pizza scooter delivers to the office that has been running longest.
+    -   Passing rain: a shower sweeps over the town, umbrellas pop open and the streets get a wet sheen. The **Rain** button starts one.
+-   Factory view:
+    -   Shift change: a roof siren, a canteen hut, the crew clocks out and a fresh crew walks in.
+    -   An inspection drone sweeps a hall with a scan beam, and flies to a hall with an error.
+    -   A supply train runs on a track round the site and unloads over the warehouse's back wall.
+    -   A cat naps on crates in the front yard. A passing robot chases it off and it finds another crate.
+-   Dunes view:
+    -   A bigger town: wider streets with pavements, rows of houses and three bars on the plaza. Ministories play at homes, shops and bars, and guards walk the town.
+    -   Townsfolk keep to the pavements and cross a street only straight across.
+    -   Hover-sleds keep to one-way lanes, wait for people and for each other, and unload six at a time over the depot's roof opening.
+    -   Blade duels on the outskirts, with acrobatic moves: jumps over a sweep, mid-air clashes, back handsprings and aerial cartwheels.
+    -   Sandstorms: a dust wall rolls through, the sky turns orange and the townsfolk shelter in doorways. A HUD button starts one.
+    -   A grazing herd of long-legged beasts crosses the far dunes with a hover-bike herder.
+    -   Hover-bike races on the outer ring. The **Race** button starts one and the camera rides along with the leader.
+    -   Night sky: shooting stars, and a campfire with folk outside the cantina.
+-   Every fun element in all three views has a setting (Settings, under the view's group), so each can be turned off. Turning one off ends it at once, also halfway through.
+-   Farm signs show only when you click a farm.
+
+### Fixed
+
+-   Factory view: robots no longer deadlock at roundabouts and merges under a full fleet.
+
+### Known issues
+
+-   Office view: with **Armoured cars, at most** set to 50 and every office's dock full, the bank's one exit cannot keep up. Armoured cars then queue on the street by the bank for minutes. The default of 16 is not affected.
+
 ## 0.1.14 - 2026-12-02
 
 ### Added
