@@ -47,6 +47,7 @@
       "../../dist/dunes/bike.js": "web/dunes/bike.js",
       "../../dist/dunes/campfire-spot.js": "web/dunes/campfire-spot.js",
       "../../dist/dunes/duel.js": "web/dunes/duel.js",
+      "../../dist/dunes/duel-moves.js": "web/dunes/duel-moves.js",
       "../../dist/dunes/farms.js": "web/dunes/farms.js",
       "../../dist/dunes/folk.js": "web/dunes/folk.js",
       "../../dist/dunes/guards.js": "web/dunes/guards.js",

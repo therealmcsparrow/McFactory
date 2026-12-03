@@ -2,7 +2,9 @@
 // their energy blades (amber against cyan) and fight: they circle, then one attacks with a move from a small repertoire —
 // a three-strike combo the other parries, a flip over the other's head striking down, a spinning slash the other
 // backflips away from, a bind of locked blades spitting sparks until both push off, an overhead blow the other
-// cartwheels clear of (the blade bites the sand), a charge where they pass through each other. At the end the winner's
+// cartwheels clear of (the blade bites the sand), a charge where they pass through each other, a crouching shin-high sweep
+// the other jumps with a twist, a leap by both at once that clashes in mid-air, two back handsprings away from lunging
+// thrusts, an aerial cartwheel round to the other's flank (duel-moves.ts has them all). At the end the winner's
 // combo knocks the loser's blade out; the loser kneels, they bow and walk off in opposite directions. Scenery: it shows no
 // data. The Duel button in the HUD starts one at once and flies the camera there. Off with the "Blade duels" setting, and
 // with reduced motion.
@@ -10,8 +12,10 @@ import * as THREE from 'three';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part } from './models.js';
 import { heightAt, DUEL_SPOTS, duelEnds } from './terrain.js';
+import { MOVES, TAU, type Move, type Set0 as MoveStart } from './duel-moves.js';
 
-const AMBER = '#ffb347', CYAN = '#5ff2ff', HUB = .85, TAU = Math.PI * 2;
+const AMBER = '#ffb347', CYAN = '#5ff2ff', HUB = .85;
+type Set0 = MoveStart<Fighter>;
 /** A fighter: g stands on the sand and turns (yaw), air lifts it (jumps), pivot turns it about its middle (flips,
  * cartwheels, spins), inner holds the figure. */
 interface Fighter {
@@ -44,65 +48,6 @@ function fighter(robe: string, hood: string, blade: string): Fighter {
 }
 
 type Phase = 'idle' | 'walk' | 'ignite' | 'fight' | 'yield' | 'bow' | 'leave';
-const ease = (p: number) => { const q = Math.min(1, Math.max(0, p)); return q * q * (3 - 2 * q); };
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-
-/** Where a move starts: the attacker X and defender Y, u the unit vector from X to Y, n square to it (u turned left). */
-interface Set0 { X: Fighter; Y: Fighter; x0: number; z0: number; y0x: number; y0z: number; ux: number; uz: number; nx: number; nz: number; side: number }
-/** A move: how long, what it does to both at progress p (0..1), and when blades meet (progress, height; 'ground': the
- * attacker's blade bites the sand in front of them). */
-interface Move { name: string; dur: number; /** when the defender aims a parry at the attacker's blade (progress from, to) */ parry: [number, number] | null; /** the attacker's blade bites the sand */ ground?: number; run(p: number, s: Set0, t: number): void }
-const at = (F: Fighter, x: number, z: number) => { F.x = x; F.z = z; };
-
-const MOVES: Move[] = [
-  { name: 'combo', dur: 1.35, parry: [0, .97], run(p, s) {
-    // three quick strikes high, across, low; the other gives ground parrying each
-    const k = ease(p * 1.3); at(s.X, s.x0 + s.ux * .55 * k, s.z0 + s.uz * .55 * k); at(s.Y, s.y0x + s.ux * .45 * k, s.y0z + s.uz * .45 * k);
-    const i = Math.min(2, Math.floor(p * 3)), q = p * 3 - i, side = [.85, -.85, .25][i];
-    s.X.th = q < .4 ? lerp(-1.2, -2.4, q / .4) : lerp(-2.4, -.7, (q - .4) / .6); s.X.rz = side;
-    s.Y.th = [-2.0, -1.6, -1.05][i]; s.Y.rz = -side * .8;
-  } },
-  { name: 'leap', dur: 1.3, parry: [.2, .7], run(p, s) {
-    // a flip clean over the other's head, striking down at the top; the other crouches with the blade up overhead
-    const k = ease(p); at(s.X, lerp(s.x0, s.y0x + s.ux * 1.7, k), lerp(s.z0, s.y0z + s.uz * 1.7, k));
-    s.X.air.position.y = 2.5 * Math.sin(p * Math.PI); s.X.pivot.rotation.x = TAU * k; s.X.lockYaw = Math.atan2(s.ux, s.uz);
-    s.X.th = p < .5 ? lerp(-1, -2.7, p / .5) : lerp(-2.7, -.8, (p - .5) / .5); s.X.rz = 0;
-    s.Y.inner.scale.y = 1 - .22 * Math.sin(p * Math.PI); s.Y.th = -2.95; s.Y.rz = 0;
-  } },
-  { name: 'spin', dur: 1.05, parry: null, run(p, s) {
-    // a full spinning slash at waist height; the other backflips out of reach
-    at(s.X, s.x0 + s.ux * .5 * Math.sin(p * Math.PI), s.z0 + s.uz * .5 * Math.sin(p * Math.PI));
-    s.X.pivot.rotation.y = TAU * ease(p); s.X.th = -1.57; s.X.rz = 1.35;
-    const k = ease(p); at(s.Y, s.y0x + s.ux * 1.4 * k, s.y0z + s.uz * 1.4 * k);
-    s.Y.air.position.y = 1.35 * Math.sin(p * Math.PI); s.Y.pivot.rotation.x = -TAU * k; s.Y.th = -.6; s.Y.rz = 0;
-  } },
-  { name: 'bind', dur: 2.1, parry: [0, .84], run(p, s, t) {
-    // blades locked, the pair sliding round together while sparks pour off the cross, then both push off with a hop
-    const mx = (s.x0 + s.y0x) / 2, mz = (s.z0 + s.y0z) / 2, k = ease(p / .15), e = ease((p - .82) / .18), gap = .55 + 1.3 * e;
-    const sl = .45 * Math.sin(Math.min(p, .82) / .82 * TAU * 1.5) * (1 - e), ox = s.nx * sl, oz = s.nz * sl;
-    at(s.X, lerp(s.x0, mx - s.ux * gap + ox, k), lerp(s.z0, mz - s.uz * gap + oz, k));
-    at(s.Y, lerp(s.y0x, mx + s.ux * gap + ox, k), lerp(s.y0z, mz + s.uz * gap + oz, k));
-    const tr = Math.sin(t * 43) * .04; s.X.th = -1.75 + tr; s.X.rz = .5; s.Y.th = -1.75 - tr; s.Y.rz = -.5;
-    for (const F of [s.X, s.Y]) F.air.position.y = .55 * Math.sin(e * Math.PI);
-  } },
-  { name: 'roll', dur: 1.15, parry: null, ground: .55, run(p, s) {
-    // a two-handed overhead blow; the other cartwheels sideways clear of it and the blade bites the sand
-    const k = ease(p * 1.6); at(s.X, s.x0 + s.ux * .55 * k, s.z0 + s.uz * .55 * k);
-    s.X.th = p < .4 ? lerp(-1, -2.9, p / .4) : lerp(-2.9, -.3, ease((p - .4) / .2)); s.X.rz = 0;
-    const r = ease(p / .85); at(s.Y, s.y0x + s.nx * s.side * 1.6 * r, s.y0z + s.nz * s.side * 1.6 * r);
-    s.Y.pivot.rotation.z = -s.side * TAU * r; s.Y.air.position.y = .25 * Math.sin(r * Math.PI); s.Y.th = -.4; s.Y.rz = 0;
-  } },
-  { name: 'charge', dur: 1.55, parry: [.35, .8], run(p, s) {
-    // both give ground, then rush in, clash in the middle and run on past each other
-    const b = ease(p / .3), q = ease((p - .3) / .7), off = .45 * Math.sin(q * Math.PI);
-    const ax = s.x0 - s.ux * .8 * b, az = s.z0 - s.uz * .8 * b, bx = s.y0x + s.ux * .8 * b, bz = s.y0z + s.uz * .8 * b;
-    at(s.X, lerp(ax, s.y0x + s.ux * .6, q) + s.nx * off, lerp(az, s.y0z + s.uz * .6, q) + s.nz * off);
-    at(s.Y, lerp(bx, s.x0 - s.ux * .6, q) - s.nx * off, lerp(bz, s.z0 - s.uz * .6, q) - s.nz * off);
-    if (p > .3) { s.X.lockYaw = Math.atan2(s.ux, s.uz); s.Y.lockYaw = Math.atan2(-s.ux, -s.uz); }
-    const sw = p < .5 ? -1.2 : -1.6; s.X.th = sw; s.X.rz = p < .55 ? -.4 : 1.1; s.Y.th = sw; s.Y.rz = p < .55 ? .4 : -1.1;
-  } },
-];
-
 /** The distance between segments p1-q1 and p2-q2; c: the middle of the closest points. */
 function segDist(p1: THREE.Vector3, q1: THREE.Vector3, p2: THREE.Vector3, q2: THREE.Vector3, c: THREE.Vector3): number {
   const d1x = q1.x - p1.x, d1y = q1.y - p1.y, d1z = q1.z - p1.z, d2x = q2.x - p2.x, d2y = q2.y - p2.y, d2z = q2.z - p2.z, rx = p1.x - p2.x, ry = p1.y - p2.y, rz = p1.z - p2.z;
