@@ -1,11 +1,12 @@
-// Garrison guards on the town beat: a few white-armoured guards step out of the garrison door, walk a beat through the
+// Garrison guards on the town beat: a few guards (sand tunics, red sashes, halberds; not the white wardens) step out of the garrison door, walk a beat through the
 // streets (round every building, counter and bay, on the open ground), stand a while at each stop, pause at the plaza
 // round the depot hall and walk back; then they go in, wait, and come out again for the next round. How many with the
 // "Guards" setting (0 = none). Scenery: no data. With reduced motion they stand still at the plaza.
 import type { SceneCtx } from '../common/types.js';
-import { warden, type FigureParts } from './models.js';
-import { makeNav, TOWN_OBS, TOWN_SPOTS, GARRISON, GARRISON_DOOR } from './terrain.js';
-import { planBeats, beatPath } from './plan.js';
+import { guard, type FigureParts } from './models.js';
+import { makeNav, inside, TOWN_OBS, TOWN_SPOTS, GARRISON, GARRISON_DOOR } from './terrain.js';
+import { planBeats, beatPath, clearOfStories } from './plan.js';
+import { townStoryObs } from './stories.js';
 
 type P2 = [number, number];
 export const MAXG = 8;
@@ -13,11 +14,12 @@ interface Guard { P: FigureParts; i: number; path: P2[]; stopIdx: number[]; wait
 
 export function makeGuards(ctx: SceneCtx, count: () => number) {
   const { scene, reduced } = ctx;
-  const nav = makeNav(TOWN_OBS, .5), beats = planBeats(TOWN_SPOTS, GARRISON_DOOR, GARRISON.a, MAXG);
+  // round the ministories too, and never sent to stand on one
+  const sobs = townStoryObs(), nav = makeNav([...TOWN_OBS, ...sobs], .5), beats = planBeats(clearOfStories(TOWN_SPOTS, sobs, inside), GARRISON_DOOR, GARRISON.a, MAXG);
   const walks = beats.map(b => ({ ...beatPath(nav.route, GARRISON_DOOR, b), waits: b.stops.map(s => s.wait) }));
   const guards: Guard[] = [];
   function make(i: number): Guard {
-    const P = warden(i === 0); scene.add(P.g); P.g.visible = false;
+    const P = guard(i === 0); scene.add(P.g); P.g.visible = false;
     const w = walks[i], plaza = beats[i].stops.findIndex(s => Math.hypot(s.x, s.z) < 10.5), at = reduced && plaza >= 0 ? beats[i].stops[plaza] : null;
     const G0: Guard = { P, i, path: w.path, stopIdx: w.stopIdx, waits: w.waits, k: 1, x: GARRISON_DOOR[0], z: GARRISON_DOOR[1], yaw: 0, ph: Math.random() * 6, wait: 3 + i * 5 + Math.random() * 4, mode: 'in', moving: false };
     if (at) { G0.x = at.x; G0.z = at.z; G0.mode = 'stand'; G0.wait = 1e9; P.g.visible = true; }

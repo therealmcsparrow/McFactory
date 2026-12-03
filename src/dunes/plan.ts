@@ -91,6 +91,27 @@ export function planStories(blds: BldLike[], deps: PlanDeps): Placed[] {
   return placed;
 }
 
+/** The stories as obstacles for whoever walks the town (folk.ts, guards.ts): a circle round each figure, each table, and
+ * along each counter. */
+export function storyObs(plan: Placed[], blds: BldLike[]): { x: number; z: number; r: number }[] {
+  const out: { x: number; z: number; r: number }[] = [];
+  for (const p of plan) {
+    const b = blds[p.bi];
+    for (const a of p.spec.actors) { const [x, z] = worldPt(b, a.x, a.z); out.push({ x, z, r: a.anim === 'sweep' ? .4 : .3 }); }
+    for (const q of p.spec.props) {
+      if (q.k === 'table') { const [x, z] = worldPt(b, q.x, q.z); out.push({ x, z, r: .45 }); continue; }
+      const w = q.w ?? 1.4, n = Math.ceil(w / .5); // a counter, across the building's front
+      for (let i = 0; i <= n; i++) { const [x, z] = worldPt(b, q.x - w / 2 + w * i / n, q.z); out.push({ x, z, r: .3 }); }
+    }
+  }
+  return out;
+}
+
+/** The spots nobody should be sent to stand on: those within m of a story's figure, table or counter (a body is .2 round). */
+export function clearOfStories<S extends readonly number[]>(spots: S[], sobs: { x: number; z: number; r: number }[], inside: (o: { x: number; z: number; r: number }, x: number, z: number, m?: number) => boolean, m = .25): S[] {
+  return spots.filter(s => !sobs.some(o => inside(o, s[0], s[1], m)));
+}
+
 // ── guard beats
 export interface Stop { x: number; z: number; wait: number }
 export interface Beat { stops: Stop[] }

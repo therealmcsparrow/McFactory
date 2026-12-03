@@ -7,7 +7,12 @@ import * as THREE from 'three';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part } from './models.js';
 import { BUILDINGS, TOWN_FIXED, TOWN_STREETS, SETTLE_R, inside } from './terrain.js';
-import { planStories, type Actor, type Placed, type Prop } from './plan.js';
+import { planStories, storyObs, type Actor, type Placed, type Prop } from './plan.js';
+
+/** The town's stories (the same on every load), and the room their figures and tables take: townsfolk and guards walk round it. */
+let PLAN: Placed[] | null = null;
+export const townStories = (): Placed[] => PLAN ??= planStories(BUILDINGS, { inside, fixed: TOWN_FIXED, streets: TOWN_STREETS.radial.map(s => s.a), streetHw: TOWN_STREETS.radial[0].hw, maxR: SETTLE_R - 1 });
+export const townStoryObs = () => storyObs(townStories(), BUILDINGS);
 
 const CLOTHES = ['#8a6d4c', '#b8481f', '#d6c29d', '#5b6f7a', '#6d8a3a', '#7a4a5e', '#c9a46a', '#46525e'];
 const SKIN = ['#e0b48f', '#c99b76', '#9c6b4a', '#6e4a33', '#f0cfb0'];
@@ -84,7 +89,7 @@ function propMesh(p: Prop): THREE.Object3D {
 
 export function makeStories(ctx: SceneCtx, enabled: () => boolean) {
   const { scene, camera, controls, reduced } = ctx;
-  const plan: Placed[] = planStories(BUILDINGS, { inside, fixed: TOWN_FIXED, streets: TOWN_STREETS.radial.map(s => s.a), streetHw: TOWN_STREETS.radial[0].hw, maxR: SETTLE_R - 1 });
+  const plan = townStories();
   interface Live { P: Placed; cx: number; cz: number; g: THREE.Group | null; figs: Fig[]; d2: number }
   const lives: Live[] = plan.map(P => { const b = BUILDINGS[P.bi]; return { P, cx: b.x, cz: b.z, g: null, figs: [], d2: 0 }; });
   let shown = 0;

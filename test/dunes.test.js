@@ -291,6 +291,68 @@ test('ministories stand at homes, shops and bars, clear of other buildings and t
   assert.ok(plan.filter(p => p.spec.kind === 'bar').every(p => p.spec.actors.length >= 3), 'a bar has a bartender and patrons');
 });
 
+test('townsfolk walk round the ministories: no route goes through a story figure or its table, and most spots stay reachable', async () => {
+  const T = await load(), P = await loadPlan();
+  const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };
+  const plan = P.planStories(T.BUILDINGS, deps), sobs = P.storyObs(plan, T.BUILDINGS);
+  // every figure and prop is covered by an obstacle
+  for (const p of plan) {
+    const b = T.BUILDINGS[p.bi];
+    for (const q of [...p.spec.actors, ...p.spec.props]) { const [x, z] = P.worldPt(b, q.x, q.z); assert.ok(sobs.some(o => T.inside(o, x, z)), `${p.spec.id} at ${b.k} not covered`); }
+  }
+  const obs = [...T.TOWN_OBS, ...T.PARK.map(([x, z]) => ({ x, z, r: 1 })), ...sobs], nav = T.makeStreetNav(obs, .2);
+  const spots = P.clearOfStories(T.TOWN_SPOTS, sobs, T.inside);
+  assert.ok(spots.length >= T.TOWN_SPOTS.length * .85, `${spots.length} of ${T.TOWN_SPOTS.length} spots left clear of the stories`);
+  const hub = spots.reduce((b, s) => Math.hypot(s[0], s[1]) < Math.hypot(b[0], b[1]) ? s : b, spots[0]);
+  const ok = spots.filter(s => nav.route(hub[0], hub[1], s[0], s[1]));
+  assert.ok(ok.length >= spots.length * .9, `${ok.length} of ${spots.length} spots reachable`);
+  const figs = plan.flatMap(p => p.pts);
+  let seed = 777; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 200; k++) {
+    const a = ok[Math.floor(rnd() * ok.length)], b = ok[Math.floor(rnd() * ok.length)]; if (a === b) continue;
+    const p = [[a[0], a[1]], ...nav.route(a[0], a[1], b[0], b[1])];
+    for (let i = 1; i < p.length; i++) {
+      const L = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]), m = Math.max(1, Math.ceil(L / .1));
+      for (let s = 0; s <= m; s++) {
+        const x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * s / m, z = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * s / m;
+        const hit = figs.find(([fx, fz]) => Math.hypot(fx - x, fz - z) < .35);
+        assert.ok(!hit, `a walker's way passes through a story figure at ${hit && hit.map(v => v.toFixed(1))}`);
+      }
+    }
+  }
+});
+
+test('every shop story is placed somewhere in town, sweeping included', async () => {
+  const T = await load(), P = await loadPlan();
+  const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };
+  const ids = P.planStories(T.BUILDINGS, deps).map(p => p.spec.id);
+  for (const id of ['shop-serve', 'shop-haggle', 'shop-sweep', 'shop-browse']) assert.ok(ids.filter(i => i === id).length >= 2, `${id}: ${ids.filter(i => i === id).length}`);
+});
+
+test('guards walk their beats round the ministories, never through a story figure', async () => {
+  const T = await load(), P = await loadPlan();
+  const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };
+  const plan = P.planStories(T.BUILDINGS, deps), sobs = P.storyObs(plan, T.BUILDINGS), figs = plan.flatMap(p => p.pts);
+  const spots = P.clearOfStories(T.TOWN_SPOTS, sobs, T.inside);
+  const nav = T.makeNav([...T.TOWN_OBS, ...sobs], .5), beats = P.planBeats(spots, T.GARRISON_DOOR, T.GARRISON.a, 8);
+  for (const b of beats) {
+    const { path } = P.beatPath(nav.route, T.GARRISON_DOOR, b);
+    for (let i = 1; i < path.length; i++) for (let s = 0; s <= 20; s++) {
+      const x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * s / 20, z = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * s / 20;
+      const hit = figs.find(([fx, fz]) => Math.hypot(fx - x, fz - z) < .35);
+      assert.ok(!hit, `a guard's beat passes through a story figure at ${hit && hit.map(v => v.toFixed(1))}`);
+    }
+  }
+});
+
+test('town guards have their own look, not the patrol wardens\' white armour', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'dist', 'dunes', 'guards.js'), 'utf8');
+  assert.match(src, /import \{[^}]*\bguard\b[^}]*\} from '\.\/models\.js'/, 'guards.js draws its figures with guard() from models');
+  assert.doesNotMatch(src, /\bwarden\(/, 'not with warden()');
+  const models = fs.readFileSync(path.join(__dirname, '..', 'dist', 'dunes', 'models.js'), 'utf8');
+  assert.match(models, /export function guard\(/);
+});
+
 test('guards walk beats on the pavement from the garrison door, through the plaza, and back', async () => {
   const T = await load(), P = await loadPlan();
   const nav = T.makeNav(T.TOWN_OBS, .5), beats = P.planBeats(T.TOWN_SPOTS, T.GARRISON_DOOR, T.GARRISON.a, 8);

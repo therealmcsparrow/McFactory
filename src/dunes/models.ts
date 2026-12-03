@@ -138,6 +138,41 @@ export function warden(leader: boolean): FigureParts {
   return { g, body, legL, legR };
 }
 
+/** A town guard of the garrison: nothing like the white wardens. Sand-coloured padded tunic with brown leather bracers
+ * and a leather breastplate, a red sash across the chest, a wrapped head-cloth with a face scarf and brass goggles, and a
+ * tall halberd held upright at the right side. The captain wears a red cape and a red plume. */
+export function guard(captain: boolean): FigureParts {
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const cloth = mat('#c8ab78', { roughness: .95 }), leather = mat('#6b4a2c', { roughness: .7 }), red = mat('#a8281e', { roughness: .8 });
+  const wrap = mat('#e2d2ac', { roughness: .95 }), brass = mat('#c79a3c', { metalness: .7, roughness: .35 }), skin = mat('#b98a62');
+  const leg = (x: number) => { const l = new THREE.Group(); l.position.set(x, .5, 0); l.add(part(G.box, cloth, .13, .34, .14, 0, -.2, 0)); l.add(part(G.box, leather, .15, .14, .2, 0, -.43, .02)); return l; };
+  const legL = leg(-.1), legR = leg(.1); g.add(legL, legR);
+  body.add(part(G.cone, cloth, .27, .42, .22, 0, .6, 0)); // the tunic's skirt
+  body.add(part(G.box, cloth, .34, .4, .21, 0, .92, 0)); // the tunic
+  body.add(part(G.box, leather, .36, .28, .24, 0, .98, .01)); // breastplate
+  const sash = part(G.box, red, .09, .52, .02, 0, .96, .14, false); sash.rotation.z = .65; body.add(sash);
+  body.add(part(G.box, leather, .38, .06, .25, 0, .76, 0)); // belt
+  body.add(part(G.box, brass, .07, .06, .02, 0, .76, .13, false)); // buckle
+  for (const x of [-.23, .23]) {
+    body.add(part(G.box, cloth, .1, .36, .11, x, .92, .02)); // arms
+    body.add(part(G.box, leather, .11, .12, .12, x, .8, .02)); // bracers
+  }
+  body.add(part(G.sph, skin, .13, .14, .13, 0, 1.3, .01)); // face
+  body.add(part(G.sph, wrap, .16, .14, .17, 0, 1.39, -.02)); // head-cloth
+  body.add(part(G.box, wrap, .25, .1, .2, 0, 1.24, .02, false)); // face scarf
+  body.add(part(G.box, brass, .2, .05, .04, 0, 1.36, .13, false)); // goggles
+  body.add(part(G.box, wrap, .12, .24, .06, 0, 1.18, -.13, false)); // the cloth's tail down the back
+  // halberd, upright in the right hand
+  body.add(part(G.cyl8, leather, .025, 1.9, .025, .3, 1.0, .1));
+  body.add(part(G.cone, mat('#9aa1a8', { metalness: .7, roughness: .3 }), .05, .24, .03, .3, 2.06, .1, false)); // spike
+  const axe = part(G.box, mat('#9aa1a8', { metalness: .7, roughness: .3 }), .03, .2, .16, .3, 1.84, .18, false); body.add(axe); // blade
+  if (captain) {
+    const cape = part(G.box, red, .36, .7, .03, 0, .9, -.15); cape.rotation.x = -.08; body.add(cape);
+    body.add(part(G.cone, red, .05, .2, .05, 0, 1.56, -.02, false)); // plume
+  }
+  return { g, body, legL, legR };
+}
+
 export interface CrawlerParts { g: THREE.Group; hull: THREE.Group; legs: { hip: THREE.Vector3; up: THREE.Mesh; lo: THREE.Mesh; side: number; front: number }[]; eyeM: THREE.MeshStandardMaterial }
 /** A dune crawler: a low beetle carapace on four splayed, high-kneed legs, one glowing sensor eye. Legs are posed by poseCrawler. */
 export function crawler(): CrawlerParts {

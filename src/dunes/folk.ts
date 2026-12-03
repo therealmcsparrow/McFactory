@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part } from './models.js';
 import { makeStreetNav, roadAt, pathAt, pathLen, inside, TOWN_OBS, TOWN_SPOTS, PARK } from './terrain.js';
+import { townStoryObs } from './stories.js';
+import { clearOfStories } from './plan.js';
 
 type P2 = [number, number];
 type Kind = 'human' | 'robed' | 'bulb' | 'stalk' | 'horn' | 'tall' | 'tendril';
@@ -91,12 +93,14 @@ const BODY = .2, NAV_M = .2; // a walker's radius (two people stay 2 * BODY apar
 /** sleds: the hover-sleds (haul.ts): walkers step round them and wait for one crossing in front. */
 export function makeFolk(ctx: SceneCtx, count: () => number, sleds: () => readonly { x: number; z: number }[] = () => []) {
   const { scene, reduced } = ctx;
-  const obs = [...TOWN_OBS, ...PARK.map(([x, z]) => ({ x, z, r: 1 }))]; // a pad is drawn .9 across
+  // a pad is drawn .9 across; the ministories' figures, tables and counters stand where they are (walkers go round them)
+  const sobs = townStoryObs(), obs = [...TOWN_OBS, ...PARK.map(([x, z]) => ({ x, z, r: 1 })), ...sobs];
   const nav = makeStreetNav(obs, NAV_M); // keeps to the pavements, crossing a street only straight across
-  // only spots there is a way to: a route from the plaza spot nearest the hall
+  // only spots there is a way to (a route from the plaza spot nearest the hall), and not on a story
   const way = (ax: number, az: number, bx: number, bz: number) => nav.route(ax, az, bx, bz) !== null;
   const hub = TOWN_SPOTS.reduce((b, s) => Math.hypot(s[0], s[1]) < Math.hypot(b[0], b[1]) ? s : b, TOWN_SPOTS[0]);
-  const usable = TOWN_SPOTS.map((s, j) => j).filter(j => way(hub[0], hub[1], TOWN_SPOTS[j][0], TOWN_SPOTS[j][1]));
+  const onStory = new Set(TOWN_SPOTS.filter(s => !clearOfStories([s], sobs, inside).length));
+  const usable = TOWN_SPOTS.map((s, j) => j).filter(j => !onStory.has(TOWN_SPOTS[j]) && way(hub[0], hub[1], TOWN_SPOTS[j][0], TOWN_SPOTS[j][1]));
   const folk: Person[] = [], taken = new Set<number>();
   let refill = 0, bad = 0; // after an abduction, nobody new walks in for a while; routes turned down (for checks)
   /** A free spot: not taken, and not where anyone else stands or is headed. */
