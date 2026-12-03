@@ -18,6 +18,8 @@ import { makeDuel } from './duel.js';
 import { makePort } from './port.js';
 import { makeFolk } from './folk.js';
 import { makeAbduct } from './abduct.js';
+import { makeStories } from './stories.js';
+import { makeGuards } from './guards.js';
 import { pileN, PILE, SETTLE_R, FARM_HX, FARM_Z0, FARM_Z1, ROW0, ROWDZ, HOMEZ, CAN_TOK, heightAt } from './terrain.js';
 
 export function buildDunes(ctx: SceneCtx): SceneApi {
@@ -34,6 +36,11 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   const folkN = () => { try { return window.CWFun.get('townsfolk'); } catch { return 24; } };
   const Sky = makeSky(ctx, () => fun('flybys')), Duel = makeDuel(ctx, () => fun('duels')), Port = makePort(ctx, () => fun('port'));
   const Folk = makeFolk(ctx, folkN, () => H.h.sleds); H.h.setPeople(Folk.walkers); const Abd = makeAbduct(ctx, Folk, () => fun('abductions'));
+  // ministories (toggle) and the town guards (number), kept in step with the settings as they change
+  const guardsNow = () => { try { return window.CWFun.get('guards'); } catch { return 3; } };
+  let storiesOn = fun('stories'), guardsWant = guardsNow();
+  try { window.CWFun.on(k => { if (k === 'stories') storiesOn = fun('stories'); else if (k === 'guards') guardsWant = guardsNow(); }); } catch { /* no settings: defaults */ }
+  const Stories = makeStories(ctx, () => storiesOn), Guards = makeGuards(ctx, () => guardsWant);
 
   // "+N more" when there are more projects than farm plots
   const moreEl = document.createElement('div'); moreEl.className = 'sign more';
@@ -60,7 +67,7 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   function frame(dt: number, t: number) {
     W.updateSuns();
     F.frame(dt, t); H.h.frame(dt, t); P.frame(dt, t);
-    Sky.frame(dt); Duel.frame(dt, t); Port.frame(dt, t); Folk.frame(dt); Abd.frame(dt, t);
+    Sky.frame(dt); Duel.frame(dt, t); Port.frame(dt, t); Folk.frame(dt); Abd.frame(dt, t); Stories.frame(dt, t); Guards.frame(dt);
     shownPile = reduced ? wantPile : shownPile + (wantPile - shownPile) * Math.min(1, dt * 2);
     W.pile.count = clamp(Math.round(shownPile), 0, PILE);
   }
@@ -97,7 +104,7 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     stats: () => {
       let pads = 0, rows = 0; for (const f of F.farms.values()) { pads += f.q.length; rows += f.rows.size; }
       return { farms: F.farms.size, rows, towers: F.towers.size, pads, sleds: H.h.sleds.map(s => s.st), canisters: H.h.canisters(), pile: W.pile.count, zoom: camera.zoom, ...P.stats(),
-        ships: Sky.kinds(), duel: Duel.stats(), port: Port.stats(), ...Folk.stats(), ...Abd.stats() };
+        ships: Sky.kinds(), duel: Duel.stats(), port: Port.stats(), ...Folk.stats(), ...Abd.stats(), ...Stories.stats(), ...Guards.stats() };
     },
     events: () => ({ duel: Duel.stats().duel, abduct: Abd.stats().abduct, rm: reduced, aliens: Folk.aliens() }),
     duel: () => Duel.force(), abduct: () => Abd.force(),

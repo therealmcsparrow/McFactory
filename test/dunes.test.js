@@ -230,3 +230,51 @@ test('assignNearest pairs each target with the nearest unused source', async () 
   assert.deepEqual(assignNearest([[0, 0]], [[5, 0], [1, 0]]), [-1, 0]);
   assert.deepEqual(assignNearest([], [[1, 1]]), [-1]);
 });
+
+// dunes/plan.ts: ministory placements and guard beats (pure; the terrain data is passed in)
+const loadPlan = () => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(__dirname, '..', 'dist', 'dunes', 'plan.js'), 'utf8')));
+const bodyOf = b => b.k === 'dome' || b.k === 'tank' ? { x: b.x, z: b.z, r: b.w / 2 } : { x: b.x, z: b.z, ux: Math.cos(b.a), uz: -Math.sin(b.a), hx: b.w / 2, hz: b.d / 2 };
+
+test('ministories stand at homes, shops and bars, clear of other buildings and the streets', async () => {
+  const T = await load(), P = await loadPlan();
+  const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };
+  const plan = P.planStories(T.BUILDINGS, deps);
+  const want = { home: ['house', 'dome'], shop: ['shop'], bar: ['cantina', 'bar'] };
+  for (const kind of Object.keys(want)) assert.ok(plan.some(p => p.spec.kind === kind), `a ${kind} story exists`);
+  assert.ok(plan.length >= 10, `${plan.length} stories`);
+  const ids = new Set(plan.map(p => p.spec.id)); assert.ok(ids.size >= 8, `${ids.size} story varieties in town`);
+  for (const p of plan) {
+    const b = T.BUILDINGS[p.bi];
+    assert.ok(want[p.spec.kind].includes(b.k), `${p.spec.id} at a ${b.k}`);
+    assert.ok(p.pts.length >= 1);
+    for (const [x, z] of p.pts) {
+      assert.ok(Math.hypot(x, z) <= T.SETTLE_R - 1, 'in town');
+      for (const o of T.TOWN_FIXED) assert.ok(!T.inside(o, x, z, .3), 'clear of the hall, bays and garrison');
+      T.BUILDINGS.forEach((o, i) => { if (i !== p.bi) assert.ok(!T.inside(bodyOf(o), x, z, .3), `${p.spec.id} is inside another building`); });
+      for (const { a: sa, hw } of T.TOWN_STREETS.radial) { const c = Math.cos(sa), s = Math.sin(sa); assert.ok(!(x * c + z * s > 0 && Math.abs(-x * s + z * c) < hw - .7), 'not in a street'); }
+      assert.ok(Math.hypot(x - b.x, z - b.z) < 5, 'near its building');
+    }
+  }
+  assert.ok(plan.filter(p => p.spec.kind === 'bar').every(p => p.spec.actors.length >= 3), 'a bar has a bartender and patrons');
+});
+
+test('guards walk beats on the pavement from the garrison door, through the plaza, and back', async () => {
+  const T = await load(), P = await loadPlan();
+  const nav = T.makeNav(T.TOWN_OBS, .5), beats = P.planBeats(T.TOWN_SPOTS, T.GARRISON_DOOR, T.GARRISON.a, 8);
+  assert.equal(beats.length, 8);
+  const ends = new Set();
+  for (const beat of beats) {
+    const { path, stopIdx } = P.beatPath(nav.route, T.GARRISON_DOOR, beat);
+    assert.deepEqual(path[0], T.GARRISON_DOOR); assert.deepEqual(path[path.length - 1], T.GARRISON_DOOR);
+    assert.equal(stopIdx.length, beat.stops.length);
+    assert.ok(beat.stops.some(s => Math.hypot(s.x, s.z) < 10.5), 'pauses at the plaza');
+    assert.ok(beat.stops.length >= 3);
+    for (let i = 1; i < path.length - 1; i++) {
+      const [x, z] = path[i]; assert.ok(Math.hypot(x, z) <= T.SETTLE_R + 6, 'in town (or at the garrison)');
+      for (const o of T.TOWN_OBS) assert.ok(!T.inside(o, x, z, .2), `beat point ${x.toFixed(1)},${z.toFixed(1)} is on the pavement`);
+    }
+    for (let i = 2; i < path.length - 1; i++) for (const o of T.TOWN_OBS) assert.ok(!T.segHits(o, path[i - 1][0], path[i - 1][1], path[i][0], path[i][1], .15), 'beat leg crosses an obstacle');
+    ends.add(beat.stops.map(s => s.x.toFixed(1)).join());
+  }
+  assert.ok(ends.size >= 6, 'the beats differ');
+});

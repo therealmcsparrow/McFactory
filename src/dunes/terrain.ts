@@ -106,11 +106,13 @@ export const TOWN_OBS: Obs[] = [];
 export const ROAD_OBS: Obs[] = [];
 const paved = (b: Bld): Obs => b.k === 'dome' || b.k === 'tank' ? { x: b.x, z: b.z, r: b.w / 2 + PAVE }
   : { x: b.x, z: b.z, ux: Math.cos(b.a), uz: -Math.sin(b.a), hx: b.w / 2 + PAVE, hz: b.d / 2 + PAVE };
+/** The fixed obstacles (hall, mast, bays, garrison). */
+export const TOWN_FIXED: Obs[] = [];
 {
   let s = 99; const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const base: Obs[] = [{ x: 0, z: 0, r: HALL_R + .3 }, { x: MAST[0], z: MAST[1], r: .5 }, ...PORTS.map(([x, z]) => ({ x, z, r: PORT_R + .3 })),
     { x: GARRISON.x, z: GARRISON.z, ux: -Math.sin(GA), uz: Math.cos(GA), hx: 3.6, hz: 2.3 }];
-  TOWN_OBS.push(...base); ROAD_OBS.push(...base);
+  TOWN_OBS.push(...base); ROAD_OBS.push(...base); TOWN_FIXED.push(...base);
   const add = (b: Bld) => { BUILDINGS.push(b); TOWN_OBS.push(bldObs(b)); ROAD_OBS.push(paved(b)); };
   for (const [px, pz] of PORTS) { // two fuel tanks beside every bay
     const r = Math.hypot(px, pz), tx = -pz / r, tz = px / r;

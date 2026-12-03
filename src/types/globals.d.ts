@@ -3,7 +3,7 @@ import type { DashSim } from '../common/types.js';
 
 declare global {
   /** settings.ts: the numeric settings (each has its own range and default). */
-  type FunNumKey = 'shopWalkers' | 'shopCars' | 'officeMax' | 'patrols' | 'dogWalkers' | 'kids' | 'townsfolk' | 'robots' | 'armouredCars' | 'sleds';
+  type FunNumKey = 'shopWalkers' | 'shopCars' | 'officeMax' | 'patrols' | 'dogWalkers' | 'kids' | 'townsfolk' | 'robots' | 'armouredCars' | 'sleds' | 'guards';
   /** settings.ts: the "fun elements": on/off toggles (unknown keys read as true) and a few numbers (kept in their range). */
   interface FunSettings {
     get(key: FunNumKey): number; get(key: string): boolean;
