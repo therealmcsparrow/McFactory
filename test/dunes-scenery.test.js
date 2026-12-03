@@ -10,7 +10,7 @@ const DIST = path.join(__dirname, '..', 'dist', 'dunes');
 const data = f => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(DIST, f), 'utf8')));
 const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
 
-const KEYS = ['sandstorm'];
+const KEYS = ['sandstorm', 'herd'];
 for (const k of KEYS) {
   test(`settings: "${k}" has a default of on and a row in the Dunes group`, () => {
     assert.ok(new RegExp(`DEF: Record<string, boolean> = \\{[^}]*\\b${k}: true`).test(settings), `${k} is missing from DEF`);
@@ -40,4 +40,28 @@ test('sandstorm: the sky and the wall follow one clock; the folk are indoors whi
   assert.ok(!P.shelterAt(0) && !P.shelterAt(P.STORM.total), 'nobody is indoors before or after');
   assert.ok(P.shelterAt(P.STORM.rise + 1));
   assert.ok(P.stormK(P.STORM.rise / 2) > 0 && P.stormK(P.STORM.rise / 2) < 1, 'the sky is turning before the full storm');
+});
+
+// ground scenery outside the town: clear of the town, every farm (and the bare ground round it), the warden and crawler rings and the mesas
+function groundClear(x, z, T, why) {
+  const r = Math.hypot(x, z);
+  assert.ok(r > T.SETTLE_R + 30, `${why}: (${x.toFixed(0)}, ${z.toFixed(0)}) is out of town`);
+  assert.ok(Math.abs(r - T.PATROL_R) > 10 && Math.abs(r - T.WALKER_R) > 5 && r < 156, `${why}: r=${r.toFixed(1)} keeps off the warden and crawler rings and the mesas`);
+  const zc = (T.FARM_Z0 + T.FARM_Z1) / 2, zh = (T.FARM_Z1 - T.FARM_Z0) / 2;
+  for (const s of T.SLOTS) {
+    const dx = x - s.x, dz = z - s.z, u = dx * s.px + dz * s.pz, v = dx * s.fx + dz * s.fz;
+    const d = Math.hypot(Math.max(Math.abs(u) - T.FARM_HX, 0), Math.max(Math.abs(v - zc) - zh, 0));
+    assert.ok(d > 12, `${why}: ${d.toFixed(1)} m from a farm`);
+  }
+  for (const b of T.BUILDINGS) assert.ok(Math.hypot(b.x - x, b.z - z) > 10, `${why}: clear of the buildings`);
+}
+
+test('herd: the beasts and the herder keep to a lane outside the town, between the farms and the mesas', async () => {
+  const [P, T] = await Promise.all([data('scenery-plan.js'), data('terrain.js')]);
+  assert.ok(P.HERD.r - P.HERD.half > T.WALKER_R + 5 && P.HERD.r + P.HERD.half < P.RACE.r - P.RACE.half - 2, 'its own lane, off the crawlers and the race');
+  for (let a0 = 0; a0 < Math.PI * 2; a0 += .5) for (let k = 0; k <= 1; k += .02) for (const off of [-P.HERD.half, 0, P.HERD.half]) {
+    const [x, z] = P.herdAt(a0, 1, k, off); groundClear(x, z, T, `herd a0=${a0.toFixed(1)} k=${k.toFixed(2)}`);
+  }
+  const a = P.herdAt(1, 1, 0, 0), b = P.herdAt(1, 1, 1, 0);
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 100, 'it crosses a good stretch of the dunes');
 });

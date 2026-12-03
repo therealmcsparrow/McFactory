@@ -6,6 +6,7 @@ import { clamp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part, invisM } from './models.js';
 import { makeBillboard } from '../common/billboard.js';
+import { inLane } from './scenery-plan.js';
 import { heightAt, openAt, pileSpot, PILE, SETTLE_R, PATROL_R, WALKER_R, DUEL_SPOTS, DEPOT_XZ, YARD_XZ, LAND_R, PARK, GARRISON, MAST, BUILDINGS, BAR_TABLES, TOWN_STREETS, PAVE, HALL_R, HALL_H, HALL_OPEN, type Bld } from './terrain.js';
 
 const PLASTERS = ['#e8dbc0', '#d6c29d', '#e2cfa8', '#cdb48c'], CLOTH = ['#b8481f', '#2f6d8a', '#d39a2c', '#6d8a3a', '#8a3a6d'];
@@ -119,7 +120,7 @@ export function makeWorld(ctx: SceneCtx) {
     const a = R() * Math.PI * 2, r = 30 + R() * 170, x = Math.cos(a) * r, z = Math.sin(a) * r; if (openAt(x, z) < .95) continue;
     // nothing on the warden and crawler rings, in the gaps the squads walk through or on the duel grounds
     if (r < PATROL_R + 6 || Math.abs(r - WALKER_R) < 8 || DUEL_SPOTS.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 7)) continue;
-    const s = .5 + R() * 1.6, m = part(rockG, rockM, s * (1 + R()), s * .7, s, x, heightAt(x, z) + s * .2, z); m.rotation.y = R() * 6; scenery.add(m); n++;
+    const s = .5 + R() * 1.6, m = part(rockG, rockM, s * (1 + R()), s * .7, s, x, heightAt(x, z) + s * .2, z); m.rotation.y = R() * 6; if (!inLane(r)) scenery.add(m); n++; // (the herd's and the race's lanes (scenery-plan.ts) stay clear; the rest of the layout is as it was)
   }
   const mesaM = mat('#a0704a', { roughness: 1, flatShading: true }), capM = mat('#b98657', { roughness: 1, flatShading: true });
   for (let i = 0; i < 14; i++) {

@@ -16,5 +16,24 @@ export function stormK(t: number): number {
 }
 /** Where the wall's front is along its line, t seconds in. */
 export const stormFront = (t: number) => STORM.from + STORM.speed * t;
+// ── the lanes outside the farms: the crawlers plod r=134 and the mesas start about r=156, so the herd keeps to r=144 and the
+// race to r=152, each a few metres wide, with no rocks laid in them (world.ts). The town, the farms (the outer ring reaches
+// about r=129 with its bare ground) and the warden ring (r=84) are all well inside.
+/** r: the lane's middle radius; half: how far a beast, herder or bike may stray from it (m). */
+export const HERD = { r: 144, half: 3, sweep: 1.1, speed: 1.5 };
+export const RACE = { r: 152, half: 2.5, laps: 2, speed: 20 };
+/** Whether a rock at radius r would lie in a lane (world.ts leaves those out). */
+export const inLane = (r: number) => r > HERD.r - HERD.half - 2 && r < RACE.r + RACE.half + 2;
+/** A point of the herd's crossing: it starts at angle a0 and sweeps HERD.sweep radians the way dir (1 or -1); k 0..1 is how far; off is the sideways offset in the lane (-half..half). A slow wander keeps the way from being a ruled arc. */
+export function herdAt(a0: number, dir: number, k: number, off: number): [number, number] {
+  const a = a0 + dir * HERD.sweep * k, r = HERD.r + Math.max(-HERD.half, Math.min(HERD.half, off + Math.sin(k * 9) * .4));
+  return [Math.cos(a) * r, Math.sin(a) * r];
+}
+/** Bike i's place on the race line, s metres round from its start (the same ring for all; lane offset in -half..half); [x, z, heading angle in the walking direction]. */
+export function raceAt(a0: number, lane: number, s: number): [number, number, number] {
+  const r = RACE.r + Math.max(-RACE.half, Math.min(RACE.half, lane)), a = a0 + s / RACE.r;
+  return [Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.sin(a), Math.cos(a))];
+}
+
 /** Folk are indoors from soon after the wall comes in sight until the dust has thinned behind it. */
 export const shelterAt = (t: number) => t >= 5 && t < STORM.rise + STORM.rage + 6;
