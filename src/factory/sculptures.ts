@@ -7,7 +7,7 @@ export function makeSculptures(FS: FSAtSculptures) {
   const { scene, mat, NET, reduced } = FS;
   // ── decor: one playful low-poly sculpture per roundabout island, placed on the CURRENT NET.rbs list (rebuilt when it changes).
   //    Shared materials, a few merged meshes each, only the main body casts a shadow; stays inside the grass disc (r < .6). Reduced motion: still.
-  const sculG = new THREE.Group(); sculG.name = 'sculptures'; scene.add(sculG); let sculKey: string | null = null, sculT = 0, sculs: Sculpture[] = [];
+  const sculG = new THREE.Group(); sculG.name = 'sculptures'; scene.add(sculG); try { sculG.visible = window.CWFun.get('sculptures') !== false; window.CWFun.on((k, v) => { if (k === 'sculptures') sculG.visible = v !== false; }); } catch { /* no settings: shown */ } let sculKey: string | null = null, sculT = 0, sculs: Sculpture[] = [];
   const SM = { duck: mat('#c99a1c', { roughness: .55, envMapIntensity: .5 }), hat: mat('#ff8a1f', { roughness: .5 }), beak: mat('#e0562a'), dark: mat('#1c1e22', { roughness: .5 }),
     steel: mat('#8b939b', { metalness: .6, roughness: .35 }), blue: mat('#3987e5', { roughness: .45 }), wood: mat('#a0703f', { roughness: .8 }), wood2: mat('#6e4a29', { roughness: .85 }),
     gold: mat('#e0b032', { metalness: .85, roughness: .28 }), red: mat('#d8604b'), cat: mat('#9a8f84', { roughness: .9 }), cone: mat('#ff7a1a', { roughness: .55 }), white: mat('#e8e6e1', { roughness: .6 }),

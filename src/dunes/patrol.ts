@@ -18,6 +18,7 @@ interface Crawler { P: CrawlerParts; th: number; dir: number; ph: number }
 export function makePatrol(ctx: SceneCtx, farms: Map<string, Farm>) {
   const { scene, reduced } = ctx;
   const squads: Squad[] = [], crawlers: Crawler[] = [];
+  let crawlersOn = true; try { crawlersOn = window.CWFun.get('crawlers') !== false; window.CWFun.on((k, v) => { if (k === 'crawlers') crawlersOn = v !== false; }); } catch { /* no settings: on */ }
 
   // the router, rebuilt when the set of farms changes
   let navKey = '', nav = makeNav(walkObs([]));
@@ -95,6 +96,7 @@ export function makePatrol(ctx: SceneCtx, farms: Map<string, Farm>) {
       if (Q.mode === 'return' && Q.s >= Q.L && far < .3) Q.mode = 'loop';
     }
     for (const C of crawlers) {
+      C.P.g.visible = crawlersOn; if (!crawlersOn) continue; // setting 'crawlers'
       if (!reduced) { C.th += C.dir * .8 / WALKER_R * dt; C.ph += dt * 2.2; }
       const x = Math.cos(C.th) * WALKER_R, z = Math.sin(C.th) * WALKER_R;
       C.P.g.position.set(x, heightAt(x, z), z); C.P.g.rotation.y = Math.atan2(-Math.sin(C.th) * C.dir, Math.cos(C.th) * C.dir);

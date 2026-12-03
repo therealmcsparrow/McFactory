@@ -105,6 +105,7 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const peek = makePeek(OS, flats); { const f4 = OS.frame; OS.frame = (dt, t) => { f4(dt, t); peek.frame(); }; }
   // ── finished agents drive home to it (or to the shops first), park, walk in, their windows light up (homes.ts; OS.homeTrip, read by sports cars) ──
   const homes = makeHomes(OS, flats, visit); { const f3 = OS.frame; OS.frame = (dt, t) => { f3(dt, t); homes.frame(dt); }; }
+  try { homes.setOn(window.CWFun.get('homes') !== false); window.CWFun.on((k, v) => { if (k === 'homes') homes.setOn(v !== false); }); } catch { /* no settings: on */ } // setting 'homes': off = finished agents drive off out of town
   // ── kids in the park (kids.ts, more the busier town is), dog walkers on the sidewalks (dogs.ts on walknet.ts's graph of the sidewalks roads.ts
   //    draws, made again when the road net changes; setting dogWalkers), one set of speech bubbles (bubbles.ts, OS.bubbles: the robbery's shouting) ──
   const kids = makeKids(OS, OS.park), bubbles = OS.bubbles ??= makeBubbles(OS);

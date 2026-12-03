@@ -113,17 +113,19 @@ export function makeWorld(ctx: SceneCtx) {
 
   // ── rocks on open sand and mesas on the horizon
   const R = rng(7), rockM = mat('#8c6e55', { roughness: .95, flatShading: true }), rockG = new THREE.DodecahedronGeometry(1, 0);
+  const scenery = new THREE.Group(); scenery.name = 'scenery'; scene.add(scenery); // the rocks and mesas: the 'scenery' setting hides them
+  try { scenery.visible = window.CWFun.get('scenery') !== false; window.CWFun.on((k, v) => { if (k === 'scenery') scenery.visible = v !== false; }); } catch { /* no settings: shown */ }
   for (let n = 0, tries = 0; n < 70 && tries < 900; tries++) {
     const a = R() * Math.PI * 2, r = 30 + R() * 170, x = Math.cos(a) * r, z = Math.sin(a) * r; if (openAt(x, z) < .95) continue;
     // nothing on the warden and crawler rings, in the gaps the squads walk through or on the duel grounds
     if (r < PATROL_R + 6 || Math.abs(r - WALKER_R) < 8 || DUEL_SPOTS.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 7)) continue;
-    const s = .5 + R() * 1.6, m = part(rockG, rockM, s * (1 + R()), s * .7, s, x, heightAt(x, z) + s * .2, z); m.rotation.y = R() * 6; scene.add(m); n++;
+    const s = .5 + R() * 1.6, m = part(rockG, rockM, s * (1 + R()), s * .7, s, x, heightAt(x, z) + s * .2, z); m.rotation.y = R() * 6; scenery.add(m); n++;
   }
   const mesaM = mat('#a0704a', { roughness: 1, flatShading: true }), capM = mat('#b98657', { roughness: 1, flatShading: true });
   for (let i = 0; i < 14; i++) {
     const a = i / 14 * Math.PI * 2 + R() * .3, r = 175 + R() * 45, x = Math.cos(a) * r, z = Math.sin(a) * r, w = 7 + R() * 12, h = 7 + R() * 12, y = heightAt(x, z) - 1;
-    const m = part(new THREE.CylinderGeometry(w * .8, w, h, 7), mesaM, 1, 1, 1, x, y + h / 2, z, false); m.rotation.y = R() * 6; scene.add(m);
-    scene.add(part(new THREE.CylinderGeometry(w * .82, w * .82, .8, 7), capM, 1, 1, 1, x, y + h + .3, z, false));
+    const m = part(new THREE.CylinderGeometry(w * .8, w, h, 7), mesaM, 1, 1, 1, x, y + h / 2, z, false); m.rotation.y = R() * 6; scenery.add(m);
+    scenery.add(part(new THREE.CylinderGeometry(w * .82, w * .82, .8, 7), capM, 1, 1, 1, x, y + h + .3, z, false));
   }
 
   // ── the town: the depot hall (the canister pile inside) with the sled pads round it, the garrison hall, a mast, houses,
