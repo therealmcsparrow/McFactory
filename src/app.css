@@ -267,7 +267,7 @@ h2 small{font:400 11px var(--font-mono);color:var(--color-ink-3);text-transform:
 .brk-board,.rob-board,.dun-board{padding:6px}.brk-board .win,.rob-board .win,.dun-board .win{margin-top:0}
 .dun-board{display:none}body.v-dunes .dun-board{display:block}.fun-off-duels #duel,.fun-off-abductions #abd,.fun-off-duels.fun-off-abductions .dun-board{display:none!important}
 .win.vsw{margin-top:4px}body.v-office .brk-board,body.v-dunes .brk-board{display:none}
-.rob-board{display:none}body.v-office .rob-board{display:block}.fun-off-robbery #rob{display:none!important}
+.rob-board{display:none}body.v-office .rob-board{display:block}.fun-off-robbery #rob{display:none!important}.fun-off-foodTruck #lunch{display:none!important}
 .win button.brk{font:500 11px var(--font-mono);text-transform:none;letter-spacing:0;padding:7px 0;color:var(--color-ink);display:flex;align-items:center;justify-content:center;gap:6px}
 .win button.brk[aria-disabled=true]{color:var(--color-ink-3);cursor:default;background:transparent}.win button.brk[aria-disabled=true]:hover{background:transparent;color:var(--color-ink-3)}
 .fun-off-breakdowns .brk-board{display:none}

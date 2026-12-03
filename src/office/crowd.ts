@@ -81,5 +81,5 @@ const all = new WeakMap<object, Crowd>();
 /** The crowd of one office view (OS): made on first use. */
 export const crowdOf = (OS: object): Crowd => { let C = all.get(OS); if (!C) { C = new Crowd(); all.set(OS, C); } return C; };
 /** Ids: one block per system, so walkers of different systems never share one. */
-export const CROWD_SHOP = 1, CROWD_DOGS = 2, CROWD_HOME = 3;
+export const CROWD_SHOP = 1, CROWD_DOGS = 2, CROWD_HOME = 3, CROWD_LUNCH = 4;
 export const crowdId = (sys: number, i: number) => sys * 1000000 + i;

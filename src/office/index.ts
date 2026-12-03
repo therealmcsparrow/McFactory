@@ -46,6 +46,7 @@ import { walkNet, roadTest } from './walknet.js';
 import { makeBubbles } from './bubbles.js';
 import { makeCrossings } from './crossings.js';
 import { makePatrols } from './patrol.js';
+import { makeFoodTruck } from './food-truck.js';
 import { carryOnLeave, takeCarry, type Carry } from '../app/carry.js';
 import type { P2 } from '../common/types.js';
 
@@ -113,15 +114,16 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const dogCap = () => { try { return window.CWFun ? window.CWFun.get('dogWalkers') : DOG_DEFAULT; } catch (e) { return DOG_DEFAULT; } };
   const flatDoors = flats.doors.map(d => { const P = d.fromPavement.world.slice().reverse(), q = P[P.length - 1]; return { path: [...P, [q[0], HOME_SITE.z + 6.5 - OS.RW - .7] as P2] }; }); // door → pavement → the road's sidewalk
   let dogs: DogWalkers | null = null, dogKey: unknown = null, kidForce: number | null = null, dogN: number[] = [];
-  OS.feet = () => dogs ? dogs.feet() : []; // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive)
+  const lunch = makeFoodTruck(OS); // the lunch food truck by the park (food-truck.ts): its customers walk the same graph and are in OS.feet too
+  OS.feet = () => dogs ? [...dogs.feet(), ...lunch.feet()] : lunch.feet(); // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive)
   const kidCap = () => { try { return window.CWFun ? window.CWFun.get('kids') : 12; } catch (e) { return 12; } };
   let kidBusy = 3; const kidN = () => kidForce ?? Math.min(kidCap(), kidBusy); // the busyness says how many, the kids setting caps it (0: empty, the parents go too)
   window.addEventListener('cw-fun', e => { const d = (e as CustomEvent<{ key: string }>).detail; if (d && d.key === 'dogWalkers') dogs?.setMax(dogCap()); if (d && d.key === 'kids') kids.setCount(kidN()); });
   { const f0 = OS.frame, s0 = OS.sync;
     OS.frame = (dt, t) => { f0(dt, t);
-      if (OS.net.key !== dogKey && OS.walks().lines.length) { dogKey = OS.net.key; dogs?.dispose(); const W = walkNet(OS.walks(), flatDoors); W.road = roadTest([...OS.net.N.values()].flatMap(n => n.e.map(e => e.pts))); dogN =[W.nodes.length, W.edges.length, W.ends?.length ?? 0, W.doors?.length ?? 0]; dogs = makeDogWalkers(OS, W); dogs.setMax(dogCap()); }
-      kids.frame(dt, t); dogs?.frame(dt, t); bubbles.frame(dt); };
-    OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); kidBusy = Math.round(3 + busyness(st) * (MAXKIDS - 3)); kids.setCount(kidN(), true); }; } // soft: no kids or parents fading in and out as the count wobbles
+      if (OS.net.key !== dogKey && OS.walks().lines.length) { dogKey = OS.net.key; dogs?.dispose(); const W = walkNet(OS.walks(), flatDoors); W.road = roadTest([...OS.net.N.values()].flatMap(n => n.e.map(e => e.pts))); dogN =[W.nodes.length, W.edges.length, W.ends?.length ?? 0, W.doors?.length ?? 0]; dogs = makeDogWalkers(OS, W); dogs.setMax(dogCap()); lunch.setNet(W); }
+      kids.frame(dt, t); dogs?.frame(dt, t); lunch.frame(dt); bubbles.frame(dt); };
+    OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); lunch.setBusy(busyness(st)); kidBusy = Math.round(3 + busyness(st) * (MAXKIDS - 3)); kids.setCount(kidN(), true); }; } // soft: no kids or parents fading in and out as the count wobbles
   const { bldgs, people, leavers, cars, trucks, pulses, PGAP, pLog, at, vehs, gap, spawnQ, frame, BFW, BFX, BBZ, STZ, pol, units, folk, rob, fun, ISO, who, sync, focusOf, anchorOf, home, unfocus, tstat, whyLay } = OS;
   const { controls, camera } = ctx;
   // read-only probe for tests and debugging
@@ -170,6 +172,8 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
     kids(n?: number | null) { if (n !== undefined) { kidForce = n; kids.setCount(kidN()); } return { force: kidForce, cap: kidCap(), busy: kidBusy, obstacles: OS.park.obstacles || [], ...kids.stats() }; },
     // bubbles(x, z): also put two test bubbles 0.6 m apart at (x, z), to see them kept apart on screen
     dogs: () => dogs ? { ...dogs.stats(), net: dogN } : null,
+    // lunch(): the food truck (st: none | in | open | out, how long it stays open, who waits and walks, when the next lunch is); lunch('start'): a lunch now
+    lunch(cmd?: 'start') { const started = cmd === 'start' ? lunch.start() : undefined; return { ...lunch.stats(), started }; },
     // zebras(): zebras in town and claimed now; vehicles that stopped for one (longest stop, stopped now); walkers that waited at the kerb (longest wait, waiting now); holds at a roundabout's line
     zebras: (on?: boolean) => { if (on === false) Object.assign(zeb, { pass: () => true, stopAt: () => null, ringHold: () => false }); return zeb.stats(); }, // zebras(false): nobody gives way any more, for A/B runs (until reload)
     bubbles(x?: number, z?: number) { if (x != null && z != null) { const p = controls.target.clone(); bubbles.say(() => p.set(x, 1.75, z), 'Blorp grenk fazoo!', { ms: 6000, tone: 'cop' }); const q = controls.target.clone(); bubbles.say(() => q.set(x + .6, 1.75, z + .2), 'Skrim?! %&#@!', { ms: 6000, tone: 'driver' }); } return bubbles.stats(); },
