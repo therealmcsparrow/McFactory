@@ -327,6 +327,141 @@ export function makeNav(obs: Obs[], m = .7) {
   return { route, nodes, clear };
 }
 
+// ── the streets and pavements, for walkers: where the pavements are (world.ts draws the same), and the roadway between them
+const RADW = TOWN_STREETS.radial[0].hw, ANG0 = SECT(0), SIXTH = Math.PI / 3, STREET_END = SETTLE_R - 1;
+/** The radial streets' pavement strips run along the avenues between the ring streets: [from radius, to radius]. */
+const PAVE_SPANS: [number, number][] = [[TOWN_STREETS.rings[0][1], TOWN_STREETS.rings[1][0]], [TOWN_STREETS.rings[1][1], TOWN_STREETS.rings[2][0]], [TOWN_STREETS.rings[2][1], STREET_END]];
+/** The ring streets' pavements: arcs between the avenues, [inner radius, outer radius, the radius that sets where the arc ends]. The plaza side of the first ring has none. */
+const PAVE_ARCS: [number, number, number][] = TOWN_STREETS.rings.flatMap(([r0, r1], i): [number, number, number][] => i ? [[r1 - PAVE, r1, r1], [r0, r0 + PAVE, r0 + PAVE]] : [[r1 - PAVE, r1, r1]]);
+/** Along and across the avenue nearest the angle of (x, z). */
+function avenueAt(x: number, z: number): [number, number] {
+  const a = SECT(Math.round((Math.atan2(z, x) - ANG0) / SIXTH)), c = Math.cos(a), s = Math.sin(a);
+  return [x * c + z * s, -x * s + z * c];
+}
+/** Is (x, z) on a pavement (within tol of one)? */
+export function paveAt(x: number, z: number, tol = 0): boolean {
+  const r = Math.hypot(x, z), [al, off] = avenueAt(x, z), ao = Math.abs(off);
+  if (ao >= RADW - PAVE - tol && ao <= RADW + tol && PAVE_SPANS.some(([a, b]) => al >= a - tol && al <= b + tol)) return true;
+  if (r < 1e-6) return false;
+  const dl = Math.abs(Math.atan2(off, al));
+  return PAVE_ARCS.some(([lo, hi, out]) => r >= lo - tol && r <= hi + tol && dl >= Math.asin(RADW / out) - tol / r);
+}
+/** Is (x, z) on a street's roadway: in a ring street or an avenue, and not on a pavement (within tol of one)? */
+export function roadAt(x: number, z: number, tol = 0): boolean {
+  const r = Math.hypot(x, z), [al, off] = avenueAt(x, z);
+  return (TOWN_STREETS.rings.some(([a, b]) => r >= a && r <= b) || (al >= TOWN_STREETS.rings[0][0] && al <= STREET_END && Math.abs(off) < RADW)) && !paveAt(x, z, tol);
+}
+/** Where a walker may cross a street: corridors straight across it, one every CROSS_STEP: across a ring street along a radius,
+ * across an avenue at right angles to it. */
+const CROSS_STEP = 2.4, CROSS_HALF = .45;
+function crossAt(x: number, z: number): boolean {
+  const r = Math.hypot(x, z), [al, off] = avenueAt(x, z);
+  if (Math.abs(off) < RADW && al >= TOWN_STREETS.rings[0][0] && al <= STREET_END && Math.abs((((al % CROSS_STEP) + CROSS_STEP) % CROSS_STEP) - CROSS_STEP / 2) <= CROSS_HALF) return true;
+  for (const [a, b] of TOWN_STREETS.rings) if (r >= a && r <= b) {
+    const sa = CROSS_STEP / ((a + b) / 2), t = (Math.atan2(z, x) - ANG0) / sa;
+    if (Math.abs(t - Math.round(t)) * sa * r <= CROSS_HALF) return true;
+    const ang = Math.atan2(z, x); // and straight across from every spot beside the street (its front faces the street along a radius)
+    for (const [sx, sz] of TOWN_SPOTS) {
+      const sr = Math.hypot(sx, sz); if (sr < a - 3 || sr > b + 3) continue;
+      let d = ang - Math.atan2(sz, sx); d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+      if (d * r <= CROSS_HALF) return true;
+    }
+  }
+  return false;
+}
+
+/** A router for townsfolk that keeps to the pavements: a grid of 0.5 m cells where somebody may stand (not within m of an
+ * obstacle, not on the roadway, except along a crossing corridor), an 8-way shortest path over it, then pulled straight.
+ * So a path runs along the pavements (and over the plaza and open ground), and crosses a street only straight across.
+ * route() gives the waypoints after a, ending at b, or null when there is no way. */
+export function makeStreetNav(obs: Obs[], m = .26) {
+  const H = .5, X0 = -SETTLE_R - 1, W = Math.ceil((SETTLE_R * 2 + 2) / H), TOL = .15, EX = 1.6, B = 4;
+  const bound = (o: Obs) => 'r' in o ? o.r : Math.hypot(o.hx, o.hz);
+  const bucket = new Map<number, number[]>(), key = (x: number, z: number) => Math.floor(x / B) * 4096 + Math.floor(z / B);
+  obs.forEach((o, i) => {
+    const R = bound(o) + m + 1.6;
+    for (let x = Math.floor((o.x - R) / B); x <= Math.floor((o.x + R) / B); x++) for (let z = Math.floor((o.z - R) / B); z <= Math.floor((o.z + R) / B); z++) {
+      const k = x * 4096 + z, l = bucket.get(k); if (l) l.push(i); else bucket.set(k, [i]);
+    }
+  });
+  const near = (x: number, z: number) => bucket.get(key(x, z)) ?? [];
+  const spot = (x: number, z: number) => !near(x, z).some(i => inside(obs[i], x, z, m));
+  const hits = (ax: number, az: number, bx: number, bz: number, skip?: Set<number>) => {
+    const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 1.5)), seen = new Set<number>();
+    for (let k = 0; k <= n; k++) for (const i of near(ax + (bx - ax) * k / n, az + (bz - az) * k / n)) {
+      if (seen.has(i) || (skip && skip.has(i))) continue; seen.add(i);
+      if (segHits(obs[i], ax, az, bx, bz, m)) return true;
+    }
+    return false;
+  };
+  const stand = (x: number, z: number) => !roadAt(x, z, TOL) || crossAt(x, z);
+  const valid = new Uint8Array(W * W), cx = (i: number) => X0 + (i + .5) * H;
+  for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = cx(i), z = cx(j); valid[j * W + i] = Math.hypot(x, z) < SETTLE_R + .5 && stand(x, z) && spot(x, z) ? 1 : 0; }
+  const nodes: [number, number][] = []; for (let k = 0; k < W * W; k++) if (valid[k]) nodes.push([cx(k % W), cx(Math.floor(k / W))]);
+  // the shortest-path search
+  const dist = new Float64Array(W * W), prev = new Int32Array(W * W), stamp = new Int32Array(W * W); let run = 0;
+  const heap: [number, number][] = [];
+  const push = (d: number, k: number) => { let i = heap.length; heap.push([d, k]); while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= d) break; heap[i] = heap[p]; i = p; } heap[i] = [d, k]; };
+  const pop = (): [number, number] => {
+    const top = heap[0], last = heap.pop()!; if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[i] = heap[c]; i = c; } heap[i] = last; }
+    return top;
+  };
+  /** The cells near (x, z) one can walk to in a straight line, nearest first: [cell, distance]. */
+  function attach(x: number, z: number, skip: Set<number>): [number, number][] {
+    for (const rad of [1.2, 2.6, 5]) {
+      const out: [number, number][] = [], n = Math.ceil(rad / H), i0 = Math.floor((x - X0) / H), j0 = Math.floor((z - X0) / H);
+      for (let j = j0 - n; j <= j0 + n; j++) for (let i = i0 - n; i <= i0 + n; i++) {
+        if (i < 0 || j < 0 || i >= W || j >= W || !valid[j * W + i]) continue;
+        const d = Math.hypot(cx(i) - x, cx(j) - z); if (d <= rad && !hits(x, z, cx(i), cx(j), skip)) out.push([j * W + i, d]);
+      }
+      if (out.length) return out.sort((p, q) => p[1] - q[1]).slice(0, 8);
+    }
+    return [];
+  }
+  const inObs = (x: number, z: number) => new Set(near(x, z).filter(i => inside(obs[i], x, z, m)));
+  function route(ax: number, az: number, bx: number, bz: number): [number, number][] | null {
+    const sa = inObs(ax, az), sb = inObs(bx, bz), skip = new Set([...sa, ...sb]);
+    // a segment that is clear of every obstacle and on the walkable ground (except within EX of either end, which may stand off it)
+    const okSeg = (px: number, pz: number, qx: number, qz: number) => {
+      if (hits(px, pz, qx, qz, skip)) return false;
+      const L = Math.hypot(qx - px, qz - pz), n = Math.ceil(L / .2);
+      for (let k = 0; k <= n; k++) { const x = px + (qx - px) * k / n, z = pz + (qz - pz) * k / n; if (!stand(x, z) && Math.hypot(x - ax, z - az) > EX && Math.hypot(x - bx, z - bz) > EX) return false; }
+      return true;
+    };
+    if (okSeg(ax, az, bx, bz)) return [[bx, bz]];
+    const from = attach(ax, az, sa), to = attach(bx, bz, sb); if (!from.length || !to.length) return null;
+    run++; heap.length = 0;
+    for (const [k, d] of from) { dist[k] = d; prev[k] = -1; stamp[k] = run; push(d, k); }
+    const goal = new Map(to); let best = Infinity, bk = -1;
+    while (heap.length) {
+      const [d, u] = pop(); if (d > dist[u] || d >= best) continue;
+      const g = goal.get(u); if (g !== undefined && d + g < best) { best = d + g; bk = u; }
+      const ui = u % W, uj = (u - ui) / W;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue; const vi = ui + di, vj = uj + dj; if (vi < 0 || vj < 0 || vi >= W || vj >= W) continue;
+        const v = vj * W + vi; if (!valid[v] || (di && dj && !(valid[uj * W + vi] && valid[vj * W + ui]))) continue;
+        const nd = d + (di && dj ? H * Math.SQRT2 : H); if (stamp[v] === run && dist[v] <= nd) continue;
+        if (hits(cx(ui), cx(uj), cx(vi), cx(vj))) continue;
+        stamp[v] = run; dist[v] = nd; prev[v] = u; push(nd, v);
+      }
+    }
+    if (bk < 0) return null;
+    const cells: number[] = []; for (let k = bk; k >= 0; k = prev[k]) cells.unshift(k);
+    let pts: [number, number][] = [[ax, az], ...cells.map(k => [cx(k % W), cx(Math.floor(k / W))] as [number, number]), [bx, bz]];
+    pts = pts.filter((p, i) => { // drop the cells in a straight run
+      if (i === 0 || i === pts.length - 1) return true; const q = pts[i - 1], n = pts[i + 1];
+      return Math.abs((p[0] - q[0]) * (n[1] - p[1]) - (p[1] - q[1]) * (n[0] - p[0])) > 1e-6;
+    });
+    const out: [number, number][] = []; let i = 0; // pull it straight: from each point on to the furthest one that is in view
+    while (i < pts.length - 1) {
+      let j = pts.length - 1; while (j > i + 1 && !okSeg(pts[i][0], pts[i][1], pts[j][0], pts[j][1])) j--;
+      out.push(pts[j]); i = j;
+    }
+    return out;
+  }
+  return { route, nodes };
+}
+
 /** Greedy nearest pairing: for each target, the index of the source sent there (-1 if none left). */
 export function assignNearest(from: [number, number][], to: [number, number][]): number[] {
   const pairs: [number, number, number][] = [];

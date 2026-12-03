@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part } from './models.js';
-import { makeNav, pathAt, pathLen, inside, TOWN_OBS, TOWN_SPOTS, PARK } from './terrain.js';
+import { makeStreetNav, roadAt, pathAt, pathLen, inside, TOWN_OBS, TOWN_SPOTS, PARK } from './terrain.js';
 
 type P2 = [number, number];
 type Kind = 'human' | 'robed' | 'bulb' | 'stalk' | 'horn' | 'tall' | 'tendril';
@@ -86,15 +86,15 @@ interface Person { F: Fig; x: number; z: number; yaw: number; face: number; ph: 
 export interface Held { F: Fig; x: number; z: number }
 
 const SLED = 1.15; // a sled's reach round its middle (it is 2 long, 1.1 wide)
-const BODY = .2, NAV_M = .45; // a walker's radius (two people stay 2 * BODY apart); the router's margin round obstacles
+const BODY = .2, NAV_M = .2; // a walker's radius (two people stay 2 * BODY apart); the router's margin round obstacles (tight, so the pockets between awning poles stay reachable)
 
 /** sleds: the hover-sleds (haul.ts): walkers step round them and wait for one crossing in front. */
 export function makeFolk(ctx: SceneCtx, count: () => number, sleds: () => readonly { x: number; z: number }[] = () => []) {
   const { scene, reduced } = ctx;
   const obs = [...TOWN_OBS, ...PARK.map(([x, z]) => ({ x, z, r: 1 }))]; // a pad is drawn .9 across
-  const nav = makeNav(obs, NAV_M);
-  // only spots there is a way to: a clear route from the plaza spot nearest the hall
-  const way = (ax: number, az: number, bx: number, bz: number) => { const r: P2[] = [[ax, az], ...nav.route(ax, az, bx, bz)]; return r.every((q, i) => !i || nav.clear(r[i - 1][0], r[i - 1][1], q[0], q[1])); };
+  const nav = makeStreetNav(obs, NAV_M); // keeps to the pavements, crossing a street only straight across
+  // only spots there is a way to: a route from the plaza spot nearest the hall
+  const way = (ax: number, az: number, bx: number, bz: number) => nav.route(ax, az, bx, bz) !== null;
   const hub = TOWN_SPOTS.reduce((b, s) => Math.hypot(s[0], s[1]) < Math.hypot(b[0], b[1]) ? s : b, TOWN_SPOTS[0]);
   const usable = TOWN_SPOTS.map((s, j) => j).filter(j => way(hub[0], hub[1], TOWN_SPOTS[j][0], TOWN_SPOTS[j][1]));
   const folk: Person[] = [], taken = new Set<number>();
@@ -164,7 +164,9 @@ export function makeFolk(ctx: SceneCtx, count: () => number, sleds: () => readon
     want = Math.max(-wide, Math.min(wide, want));
     if (!free(bx + rx * want, bz + rz * want)) want = free(bx - rx * want, bz - rz * want) ? -want : 0;
     const ns = p.side + (want - p.side) * Math.min(1, dt * 3.5);
-    if (free(bx + rx * ns, bz + rz * ns)) p.side = ns;
+    // a side step never takes a walker off the pavement onto the roadway (unless already on it, crossing)
+    const dry = (x: number, z: number) => roadAt(x, z, .2) ? roadAt(bx, bz, .2) : true;
+    if (free(bx + rx * ns, bz + rz * ns) && dry(bx + rx * ns, bz + rz * ns)) p.side = ns;
     // step on, unless someone is right in front of where that would put us
     const s2 = Math.min(p.L, p.s + p.speed * dt), [cx, cz] = pathAt(p.path, s2), nx = cx + rx * p.side, nz = cz + rz * p.side;
     let block: Person | null = null;
@@ -202,10 +204,11 @@ export function makeFolk(ctx: SceneCtx, count: () => number, sleds: () => readon
           else {
             // the router ignores an obstacle the start is near, so first step out of any (a side step can end up close)
             const [sx, sz] = TOWN_SPOTS[j], [ox, oz] = clearOf(p.x, p.z);
-            const r: P2[] = [[ox, oz], ...nav.route(ox, oz, sx, sz)];
-            // the router falls back to a straight line when it finds no way: then try somewhere else in a moment
-            if (!r.every((q, i) => !i || nav.clear(r[i - 1][0], r[i - 1][1], q[0], q[1]))) { p.wait = .5 + Math.random(); bad++; }
+            const rt = nav.route(ox, oz, sx, sz);
+            // no way: try somewhere else in a moment
+            if (!rt) { p.wait = .5 + Math.random(); bad++; }
             else {
+              const r: P2[] = [[ox, oz], ...rt];
               taken.delete(p.spot); p.spot = j; taken.add(j); p.side = 0; p.stuck = 0;
               p.path = ox !== p.x || oz !== p.z ? [[p.x, p.z], ...r] : r; p.s = 0; p.L = pathLen(p.path);
             }

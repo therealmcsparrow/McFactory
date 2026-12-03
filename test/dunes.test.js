@@ -134,6 +134,39 @@ test('the town: buildings inside it and apart, spots clear, and townsfolk routes
   }
 });
 
+test('townsfolk walk on the pavements and cross a street only straight across', async () => {
+  const T = await load();
+  const obs = [...T.TOWN_OBS, ...T.PARK.map(([x, z]) => ({ x, z, r: 1 }))], nav = T.makeStreetNav(obs, .2);
+  let seed = 12345; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, n = T.TOWN_SPOTS.length;
+  const BODY = .2, MAXX = 9; // a body's radius off the pavement still counts as on it; the widest crossing (an avenue at a junction)
+  let len = 0, road = 0, crossings = 0, routes = 0;
+  for (let k = 0; k < 300; k++) {
+    const a = T.TOWN_SPOTS[Math.floor(rnd() * n)], b = T.TOWN_SPOTS[Math.floor(rnd() * n)]; if (a === b) continue;
+    const r = nav.route(a[0], a[1], b[0], b[1]); assert.ok(r, `a way from spot ${a.slice(0, 2).map(v => v.toFixed(1))} to ${b.slice(0, 2).map(v => v.toFixed(1))}`);
+    const p = [[a[0], a[1]], ...r]; routes++;
+    let runStart = null, last = null;
+    const endRun = () => { // one stretch on the roadway: it must be short and straight across a ring street (along a radius) or an avenue (at right angles)
+      const [sx, sz] = runStart, [ex, ez] = last, L = Math.hypot(ex - sx, ez - sz); crossings++;
+      assert.ok(L < MAXX, `a crossing ${L.toFixed(1)} m long at ${sx.toFixed(1)},${sz.toFixed(1)}`);
+      const ang = Math.atan2(ez - sz, ex - sx), mx = (sx + ex) / 2, mz = (sz + ez) / 2, rad = Math.atan2(mz, mx);
+      let best = Infinity;
+      for (const { a: av } of T.TOWN_STREETS.radial) { for (const nrm of [rad, av + Math.PI / 2]) { let d = Math.abs(ang - nrm) % Math.PI; d = Math.min(d, Math.PI - d); best = Math.min(best, d); } }
+      assert.ok(L < .6 || best < .6, `a crossing at ${mx.toFixed(1)},${mz.toFixed(1)} is ${(best * 57.3).toFixed(0)} degrees off straight across`);
+    };
+    for (let i = 1; i < p.length; i++) {
+      const L = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]), m = Math.max(1, Math.ceil(L / .1));
+      for (let s = 0; s < m; s++) {
+        const x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * (s + .5) / m, z = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (s + .5) / m;
+        len += L / m;
+        if (T.roadAt(x, z, BODY)) { road += L / m; if (!runStart) runStart = [x, z]; last = [x, z]; } else if (runStart) { endRun(); runStart = last = null; }
+      }
+    }
+    if (runStart) endRun();
+  }
+  assert.ok(routes > 250);
+  assert.ok(road / len < .30, `${(road / len * 100).toFixed(1)}% of the walking is on the roadway (${crossings} crossings over ${routes} routes)`);
+});
+
 test('the town: streets lined with rows of houses, bars on the plaza, nothing overlapping', async () => {
   const T = await load();
   const S = T.TOWN_STREETS, homes = T.BUILDINGS.filter(b => b.k !== 'tank');
