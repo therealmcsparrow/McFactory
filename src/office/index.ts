@@ -194,6 +194,10 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
     // stands at), drives on board, the pile at its office
     dockprobe: () => OS.trucks.filter(T => T.F).map((T, i) => { const L = T.leg, w = L && T.v < .05 && L.ev.find(e => !e.done && e.wait && !e.ok), lay = T.st === 'back' && !T.ret;
       return [OS.trucks.indexOf(T), lay ? 'lay' : T.st, lay ? whyLay(T) : w ? w.tag || '?' : '', T.load.length, T.F!.dock.q.length, i]; }), // every street stretch a robbery spot can be picked on (probe)
+    // loop(): every armoured car: its number, state, bay, x, z, speed, drives on board, the wait it stands at, seconds held, when it claimed its bay area (rvg), moving (mv) (held: standing outside a bay
+    // and the garage); maxHeld(): the longest of those (probe)
+    loop: () => OS.trucks.map((T, i) => { const w = T.leg && T.v < .05 && T.leg.ev.find(e => !e.done && e.wait && !e.ok); return [i, T.st, T.bay, +T.x.toFixed(1), +T.z.toFixed(1), +T.v.toFixed(1), T.load.length, w ? w.tag || '?' : '', +(T.held || 0).toFixed(0), +(T.rvg || 0).toFixed(1), T.mv ? 1 : 0]; }),
+    maxHeld: () => Math.max(0, ...OS.trucks.map(T => T.held || 0)),
     gates: () => ({ docks: [...OS.bldgs.values()].map(F => [F.id, F.dock.q.length, +((F.dock.rate || 0) * 60).toFixed(1), +(F.dock.trip || 0).toFixed(0),
         OS.trucks.filter(T => T.F === F && (T.st === 'out' || T.st === 'load' || T.st === 'back')).length, OS.trucks.filter(T => T.F === F && T.q).length]), booms: OS.booms.map(B => ({ x: B.x, z: B.z, o: +B.o.toFixed(2), near: OS.vehs.filter(A => Math.hypot(A.x - B.x, A.z - B.z) < 8).map(A => [A.kind, +A.x.toFixed(1), +A.z.toFixed(1)]) })),
       trucks: OS.trucks.map(T => [T.st, +T.x.toFixed(1), +T.z.toFixed(1), +T.v.toFixed(1), ...(T.leg ? T.leg.ev.filter(e => e.tag === 'leftin' || e.tag === 'leftout').filter(e => e.s > T.s - 1).map(e => e.tag + '@' + (e.s - T.s).toFixed(0)) : [])]) }),
