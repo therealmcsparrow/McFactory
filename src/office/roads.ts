@@ -479,5 +479,5 @@ export function makeRoads(OS: OSAtRoads) {
         add(best.u, { to: v, pts: pre, len: plen(pre) }); add(v, { to: id, pts: P, len: plen(P), c: plen(P) * .25, sc: 'tin' }); } }
     TKN = { key: OS.net.key, E }; return E; }
   const arc = (cx: number, cz: number, r: number, a0: number, a1: number, n = 10) => Array.from({ length: n + 1 }, (_, i): P2 => { const t = a0 + (a1 - a0) * i / n; return [cx + r * Math.cos(t), cz + r * Math.sin(t)]; });
-  return { buildNet, route, plen, bez, arc, sirenNet, park: park_, walks: () => walkL, lightAt, walkLight, lightTick };
+  return { buildNet, roadMesh: () => roadM, route, plen, bez, arc, sirenNet, park: park_, walks: () => walkL, lightAt, walkLight, lightTick };
 }
