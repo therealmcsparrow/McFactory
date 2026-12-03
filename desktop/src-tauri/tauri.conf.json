@@ -84,6 +84,7 @@
       "../../dist/office/buildings/offices.js": "web/office/buildings/offices.js",
       "../../dist/office/buildings/police-station.js": "web/office/buildings/police-station.js",
       "../../dist/office/buildings/shops.js": "web/office/buildings/shops.js",
+      "../../dist/office/cleaner-plan.js": "web/office/cleaner-plan.js",
       "../../dist/office/crossings.js": "web/office/crossings.js",
       "../../dist/office/crowd.js": "web/office/crowd.js",
       "../../dist/office/dogs-preview.js": "web/office/dogs-preview.js",
@@ -137,6 +138,7 @@
       "../../dist/office/vehicles/swat-van.js": "web/office/vehicles/swat-van.js",
       "../../dist/office/vehicles/traffic.js": "web/office/vehicles/traffic.js",
       "../../dist/office/walknet.js": "web/office/walknet.js",
+      "../../dist/office/window-cleaners.js": "web/office/window-cleaners.js",
       "../../dist/settings.js": "web/settings.js",
       "../../dist/usage.js": "web/usage.js"
     }
