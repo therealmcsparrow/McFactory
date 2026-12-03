@@ -73,6 +73,7 @@
       "../../dist/factory/warehouse.js": "web/factory/warehouse.js",
       "../../dist/index.html": "web/index.html",
       "../../dist/live-data.js": "web/live-data.js",
+      "../../dist/office/bank-yard.js": "web/office/bank-yard.js",
       "../../dist/office/bubbles.js": "web/office/bubbles.js",
       "../../dist/office/buildings/apartments.js": "web/office/buildings/apartments.js",
       "../../dist/office/buildings/bank.js": "web/office/buildings/bank.js",
