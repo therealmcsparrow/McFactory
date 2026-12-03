@@ -1,6 +1,6 @@
 // Water on its way to the depot. Every CAN_TOK tokens a farm makes, a canister (role colour) hops from the tower to
 // the farm's pad. A hover-sled from the depot ring picks the pad up (six at a time), flies back over the dunes and town,
-// hovers over the depot hall's roof opening (one sled at a time) and drops them onto the pile inside. All canisters, wherever they are, are one instanced mesh redrawn each frame.
+// hovers in one of six slots over the depot hall's roof opening and drops them onto the pile inside. All canisters, wherever they are, are one instanced mesh redrawn each frame.
 import * as THREE from 'three';
 import { clamp, damp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
@@ -9,6 +9,8 @@ import { G, sled } from './models.js';
 import { heightAt, padSpot, pileSpot, pileN, PADCAP, PADZ, LOAD, HALL_H, PARK } from './terrain.js';
 import { YARD, DEPOT, FLOOR, parkSpot } from './world.js';
 
+// the unload slots: BAYS sleds hover in a ring over the roof opening (HALL_OPEN), nose to the middle, and drop their canisters in together
+const BAYS = 6, BAYR = 2.6, baySpot = (b: number): [number, number] => { const a = b / BAYS * Math.PI * 2 + .3; return [YARD.x + Math.cos(a) * BAYR, YARD.z + Math.sin(a) * BAYR]; };
 const SMAX = 50, CAPI = 1200, LOADN = 6, VMAX = 11, HOVER = 1.15, CRUISE = 8.5, BAY_Y = HALL_H + .3; // BAY_Y: the hall's roof, sleds unload hovering over its opening
 interface Drop { c: THREE.Color; from: THREE.Vector3; to: THREE.Vector3; t: number }
 
@@ -26,7 +28,7 @@ export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => n
   let sid = 0;
   function newSled(): Sled {
     let i = 0; while (sleds.some(o => o.home === i)) i++; const [x, z] = parkSpot(i), P = sled(); scene.add(P.g);
-    const S: Sled = { id: ++sid, P, x, z, y: heightAt(x, z) + HOVER, yaw: Math.atan2(DEPOT.x - x, DEPOT.z - z), v: 0, home: i, st: 'park', F: null, from: null, cargo: [], tm: 0, bay: false };
+    const S: Sled = { id: ++sid, P, x, z, y: heightAt(x, z) + HOVER, yaw: Math.atan2(DEPOT.x - x, DEPOT.z - z), v: 0, home: i, st: 'park', F: null, from: null, cargo: [], tm: 0, bay: -1 };
     S.y += homeY(S); sleds.push(S); return S;
   }
   for (let i = 0, n = Math.min(3, cap()); i < n; i++) newSled();
@@ -87,18 +89,19 @@ export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => n
           else { if (F.sled === S) F.sled = sleds.find(o => o !== S && o.F === F) || null; S.F = null; S.st = 'back'; }
         }
       } else if (S.st === 'back') {
-        // one sled at a time over the roof opening; the others wait over their pads
-        if (!S.bay && !sleds.some(o => o.bay)) S.bay = true;
-        if (S.bay) { if (moveTo(S, YARD.x, YARD.z, dt, BAY_Y)) { S.st = 'unload'; S.tm = 0; } }
+        // BAYS sleds at once over the roof opening, each in its own slot; with every slot taken the others wait over their pads
+        if (S.bay < 0) { for (let b = 0; b < BAYS; b++) if (!sleds.some(o => o.bay === b)) { S.bay = b; break; } }
+        if (S.bay >= 0) { const [bx, bz] = baySpot(S.bay); if (moveTo(S, bx, bz, dt, BAY_Y)) { S.st = 'unload'; S.tm = 0; } }
         else { const [x, z] = parkSpot(S.home); moveTo(S, x, z, dt, heightAt(x, z) + homeY(S)); }
       } else if (S.st === 'unload') {
+        { let dy = Math.atan2(YARD.x - S.x, YARD.z - S.z) - S.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; S.yaw += dy * Math.min(1, dt * 4); } // nose to the opening
         if (S.tm > (reduced ? 0 : .2)) {
           S.tm = 0; const c = S.cargo.pop();
           if (c) { if (!reduced) drops.push({ c: c.c, from: S.P.g.localToWorld(S.P.slots[S.cargo.length].clone()), to: pileTop(), t: 0 }); }
-          else { S.st = 'home'; S.bay = false; S.from = null; }
+          else { S.st = 'home'; S.bay = -1; S.from = null; }
         }
       } else if (S.st === 'home') { const [x, z] = parkSpot(S.home); if (moveTo(S, x, z, dt, heightAt(x, z) + homeY(S))) S.st = 'park'; }
-      if (S.st === 'park' || S.st === 'load' || S.st === 'unload' || (S.st === 'back' && !S.bay && S.v === 0 && S.y < heightAt(S.x, S.z) + HOVER + .3)) { // hovering in place, bobbing a little
+      if (S.st === 'park' || S.st === 'load' || S.st === 'unload' || (S.st === 'back' && S.bay < 0 && S.v === 0 && S.y < heightAt(S.x, S.z) + HOVER + .3)) { // hovering in place, bobbing a little
         const gy = (S.st === 'unload' ? BAY_Y : heightAt(S.x, S.z) + (S.st === 'park' ? homeY(S) : 0)) + HOVER + (reduced ? 0 : Math.sin(t * 2.1 + S.id) * .09);
         S.y = reduced ? gy : damp(S.y, gy, 5, dt);
       }

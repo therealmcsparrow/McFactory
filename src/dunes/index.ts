@@ -91,6 +91,7 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     return { target: t, pos: t.clone().addScaledVector(ISO, 52), zoom };
   }
 
+  let probeT = 0;
   window.__dunes = {
     stats: () => {
       let pads = 0, rows = 0; for (const f of F.farms.values()) { pads += f.q.length; rows += f.rows.size; }
@@ -103,6 +104,10 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     folkAt: () => Folk.where(),
     homes: () => [...F.farms.values()].map(f => { const v = f.grp.localToWorld(new THREE.Vector3(0, 0, HOMEZ - 3)); return [f.name, v.x, v.z]; }),
     look: (x: number, y: number, z: number, zoom: number) => ctx.flyTo(new THREE.Vector3(x, y, z), { zoom }),
+    /** run the scene for sec seconds of sim time in dt steps, at once (probes; the office has the same) */
+    step(sec: number, dt = 1 / 30) { for (let n = Math.round(sec / dt); n > 0; n--) frame(dt, probeT += dt); },
+    /** the sleds: [state, unload slot, x, z] */
+    sleds: () => H.h.sleds.map(S => [S.st, S.bay, +S.x.toFixed(1), +S.z.toFixed(1)]),
     yard: YARD, row0: ROW0, rowdz: ROWDZ, homez: HOMEZ,
   };
   return {

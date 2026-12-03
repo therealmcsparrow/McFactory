@@ -27,6 +27,6 @@ export interface Tower {
 export interface Hand { P: ReturnType<typeof farmhand>; x: number; z: number; yaw: number; ang: number; ph: number; fade: number; s: number }
 export interface Sled {
   id: number; P: SledParts; x: number; z: number; y: number; yaw: number; v: number; home: number;
-  /** back: to the hall with a load (to the bay over the roof opening once it is free, else to its pad to wait); home: empty, to its pad */
-  st: 'park' | 'out' | 'load' | 'back' | 'unload' | 'home'; F: Farm | null; from: string | null; cargo: Can[]; tm: number; bay: boolean;
+  /** back: to the hall with a load (to a free slot over the roof opening, else to its pad to wait); home: empty, to its pad */
+  st: 'park' | 'out' | 'load' | 'back' | 'unload' | 'home'; F: Farm | null; from: string | null; cargo: Can[]; tm: number; /** its unload slot over the roof opening, -1 none */ bay: number;
 }
