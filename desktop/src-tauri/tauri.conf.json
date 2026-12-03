@@ -111,6 +111,8 @@
       "../../dist/office/peek/stories-d.js": "web/office/peek/stories-d.js",
       "../../dist/office/peek/window.js": "web/office/peek/window.js",
       "../../dist/office/people.js": "web/office/people.js",
+      "../../dist/office/pizza-plan.js": "web/office/pizza-plan.js",
+      "../../dist/office/pizza-scooter.js": "web/office/pizza-scooter.js",
       "../../dist/office/police.js": "web/office/police.js",
       "../../dist/office/props.js": "web/office/props.js",
       "../../dist/office/roads.js": "web/office/roads.js",

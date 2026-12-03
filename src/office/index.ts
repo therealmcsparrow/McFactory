@@ -47,6 +47,7 @@ import { makeBubbles } from './bubbles.js';
 import { makeCrossings } from './crossings.js';
 import { makePatrols } from './patrol.js';
 import { makeFoodTruck } from './food-truck.js';
+import { makePizzaScooter } from './pizza-scooter.js';
 import { makeWindowCleaners } from './window-cleaners.js';
 import { carryOnLeave, takeCarry, type Carry } from '../app/carry.js';
 import type { P2 } from '../common/types.js';
@@ -115,6 +116,7 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const dogCap = () => { try { return window.CWFun ? window.CWFun.get('dogWalkers') : DOG_DEFAULT; } catch (e) { return DOG_DEFAULT; } };
   const flatDoors = flats.doors.map(d => { const P = d.fromPavement.world.slice().reverse(), q = P[P.length - 1]; return { path: [...P, [q[0], HOME_SITE.z + 6.5 - OS.RW - .7] as P2] }; }); // door → pavement → the road's sidewalk
   let dogs: DogWalkers | null = null, dogKey: unknown = null, kidForce: number | null = null, dogN: number[] = [];
+  const pizza = makePizzaScooter(OS); // the pizza scooter (pizza-scooter.ts): drives the town's lanes to the office that has been running longest
   const cleaners = makeWindowCleaners(OS); // the window cleaners' gondola on an office face (window-cleaners.ts)
   const lunch = makeFoodTruck(OS); // the lunch food truck by the park (food-truck.ts): its customers walk the same graph and are in OS.feet too
   OS.feet = () => dogs ? [...dogs.feet(), ...lunch.feet()] : lunch.feet(); // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive)
@@ -124,8 +126,8 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   { const f0 = OS.frame, s0 = OS.sync;
     OS.frame = (dt, t) => { f0(dt, t);
       if (OS.net.key !== dogKey && OS.walks().lines.length) { dogKey = OS.net.key; dogs?.dispose(); const W = walkNet(OS.walks(), flatDoors); W.road = roadTest([...OS.net.N.values()].flatMap(n => n.e.map(e => e.pts))); dogN =[W.nodes.length, W.edges.length, W.ends?.length ?? 0, W.doors?.length ?? 0]; dogs = makeDogWalkers(OS, W); dogs.setMax(dogCap()); lunch.setNet(W); }
-      kids.frame(dt, t); dogs?.frame(dt, t); lunch.frame(dt); cleaners.frame(dt); bubbles.frame(dt); };
-    OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); lunch.setBusy(busyness(st)); kidBusy = Math.round(3 + busyness(st) * (MAXKIDS - 3)); kids.setCount(kidN(), true); }; } // soft: no kids or parents fading in and out as the count wobbles
+      kids.frame(dt, t); dogs?.frame(dt, t); lunch.frame(dt); cleaners.frame(dt); pizza.frame(dt); bubbles.frame(dt); };
+    OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); lunch.setBusy(busyness(st)); pizza.setState(st); kidBusy = Math.round(3 + busyness(st) * (MAXKIDS - 3)); kids.setCount(kidN(), true); }; } // soft: no kids or parents fading in and out as the count wobbles
   const { bldgs, people, leavers, cars, trucks, pulses, PGAP, pLog, at, vehs, gap, spawnQ, frame, BFW, BFX, BBZ, STZ, pol, units, folk, rob, fun, ISO, who, sync, focusOf, anchorOf, home, unfocus, tstat, whyLay } = OS;
   const { controls, camera } = ctx;
   // read-only probe for tests and debugging
@@ -176,6 +178,8 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
     dogs: () => dogs ? { ...dogs.stats(), net: dogN } : null,
     // lunch(): the food truck (st: none | in | open | out, how long it stays open, who waits and walks, when the next lunch is); lunch('start'): a lunch now
     // cleaners(): the window cleaners (running, which office, seconds into the round); cleaners('start'): a round now
+    // pizza(): the pizza scooter (st: none | in | door | out, which office, whether the data picked it); pizza('start'): an order now
+    pizza(cmd?: 'start') { const started = cmd === 'start' ? pizza.start() : undefined; return { ...pizza.stats(), started }; },
     cleaners(cmd?: 'start') { const started = cmd === 'start' ? cleaners.start() : undefined; return { ...cleaners.stats(), started }; },
     lunch(cmd?: 'start') { const started = cmd === 'start' ? lunch.start() : undefined; return { ...lunch.stats(), started }; },
     // zebras(): zebras in town and claimed now; vehicles that stopped for one (longest stop, stopped now); walkers that waited at the kerb (longest wait, waiting now); holds at a roundabout's line
