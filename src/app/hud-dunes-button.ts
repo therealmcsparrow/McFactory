@@ -1,5 +1,5 @@
 { // dunes HUD buttons: start a blade duel or an abduction now (like Robbery in the office view); each shows the step and is re-enabled when it is over
-  const btn = (id: string, name: string, key: 'duel' | 'abduct' | 'storm', STEP: Record<string, string>, idle: string, none?: (e: ReturnType<DunesProbe['events']>) => string) => {
+  const btn = (id: string, name: string, key: 'duel' | 'abduct' | 'storm' | 'race', STEP: Record<string, string>, idle: string, none?: (e: ReturnType<DunesProbe['events']>) => string) => {
     const b = document.getElementById(id); if (!b) return;
     const set = (txt: string, off: boolean, tip: string, busy: boolean) => { if (b.textContent !== txt) b.textContent = txt; b.setAttribute('aria-disabled', off ? 'true' : 'false'); b.dataset.busy = busy ? 'true' : 'false'; b.title = tip;
       b.setAttribute('aria-label', busy ? name + ' in progress: ' + txt.replace('…', '') : off ? name + ' (' + tip + ')' : name); };
@@ -15,4 +15,5 @@
   btn('abd', 'Start an abduction', 'abduct', { in: 'Saucer coming in…', beam: 'Beam on…', lift: 'Abducting…', close: 'Beam off…', out: 'Saucer leaving…' },
     'A saucer lifts an alien out of town now', e => e.aliens ? '' : 'No aliens in town: set Townsfolk above 0 in Settings');
   btn('storm', 'Start a sandstorm', 'storm', { turning: 'Sky turning…', raging: 'Sandstorm!', clearing: 'Clearing…' }, 'A wall of dust rolls through now; the townsfolk take shelter');
+  btn('race', 'Start a hover-bike race', 'race', { grid: 'On the grid…', racing: 'Racing…', finish: 'Last bike home…' }, 'A few hover-bikes race the outer ring now: the view flies to the start line');
 }

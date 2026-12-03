@@ -10,7 +10,7 @@ const DIST = path.join(__dirname, '..', 'dist', 'dunes');
 const data = f => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(DIST, f), 'utf8')));
 const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
 
-const KEYS = ['sandstorm', 'herd'];
+const KEYS = ['sandstorm', 'herd', 'race'];
 for (const k of KEYS) {
   test(`settings: "${k}" has a default of on and a row in the Dunes group`, () => {
     assert.ok(new RegExp(`DEF: Record<string, boolean> = \\{[^}]*\\b${k}: true`).test(settings), `${k} is missing from DEF`);
@@ -64,4 +64,26 @@ test('herd: the beasts and the herder keep to a lane outside the town, between t
   }
   const a = P.herdAt(1, 1, 0, 0), b = P.herdAt(1, 1, 1, 0);
   assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 100, 'it crosses a good stretch of the dunes');
+});
+
+test('race: every bike, at every point of its laps, is outside the town and clear of the farms, rings, mesas and the herd lane', async () => {
+  const [P, T] = await Promise.all([data('scenery-plan.js'), data('terrain.js')]);
+  assert.equal(P.RACE_LANES.length, P.RACE_N);
+  for (const l of P.RACE_LANES) assert.ok(Math.abs(l) <= P.RACE.half);
+  for (let i = 1; i < P.RACE_LANES.length; i++) assert.ok(Math.abs(P.RACE_LANES[i] - P.RACE_LANES[i - 1]) >= 1.2, 'bikes in neighbouring lanes do not touch');
+  for (let a0 = 0; a0 < Math.PI * 2; a0 += 1.3) for (let t = 0; t <= P.raceTime(); t += 1) for (let i = 0; i < P.RACE_N; i++) {
+    const s = P.raceDist(i, t), [x, z] = P.raceAt(a0, P.RACE_LANES[i], s); groundClear(x, z, T, `bike ${i} t=${t}`);
+    assert.ok(Math.hypot(x, z) > P.HERD.r + P.HERD.half + 1, 'and off the herd lane');
+  }
+});
+
+test('race: the bikes start on a grid, never go backwards, and all finish their laps within the race time', async () => {
+  const P = await data('scenery-plan.js');
+  const total = P.RACE.laps * 2 * Math.PI * P.RACE.r;
+  for (let i = 0; i < P.RACE_N; i++) {
+    assert.ok(P.raceDist(i, 0) <= 0 && P.raceDist(i, 0) > -40, 'on the grid behind the line');
+    let last = -1e9; for (let t = 0; t <= P.raceTime(); t += .25) { const s = P.raceDist(i, t); assert.ok(s > last, 'forward only'); last = s; }
+    assert.ok(P.raceDist(i, P.raceTime()) >= total, `bike ${i} has finished`);
+  }
+  assert.ok(P.raceTime() > 40 && P.raceTime() < 200, 'a race of a minute or two');
 });

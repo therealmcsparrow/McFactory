@@ -35,5 +35,17 @@ export function raceAt(a0: number, lane: number, s: number): [number, number, nu
   return [Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.sin(a), Math.cos(a))];
 }
 
+/** The racers: one lane each (spaced wider than a bike), so they pass without touching. */
+export const RACE_LANES = [-1.9, -.65, .65, 1.9], RACE_N = RACE_LANES.length;
+const PACE = [1.03, .98, 1.05, 1];
+/** How far round bike i has come t seconds after the start (m; negative on the grid behind the line, 5 m a row), at its own pace with a surge now and then. */
+export const raceDist = (i: number, t: number) => RACE.speed * PACE[i] * t + 6 * (Math.sin(t * .4 + i * 2) - Math.sin(i * 2)) - i * 5;
+/** Seconds until the last bike has finished its laps. */
+export function raceTime(): number {
+  const total = RACE.laps * 2 * Math.PI * RACE.r; let t = 0;
+  while (RACE_LANES.some((_, i) => raceDist(i, t) < total) && t < 600) t += .5;
+  return t;
+}
+
 /** Folk are indoors from soon after the wall comes in sight until the dust has thinned behind it. */
 export const shelterAt = (t: number) => t >= 5 && t < STORM.rise + STORM.rage + 6;
