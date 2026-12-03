@@ -33,7 +33,7 @@ const samples = (pts, step = .25) => { const out = []; for (let i = 1; i < pts.l
 
 test('settings: the scenery modules each have a toggle that their module reads', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
-  for (const [key, file] of [['shift', 'shift.ts'], ['drone', 'drone.ts'], ['train', 'train.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
+  for (const [key, file] of [['shift', 'shift.ts'], ['drone', 'drone.ts'], ['train', 'train.ts'], ['cat', 'cat.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
     assert.ok(new RegExp(`\\['${key}', '`).test(src), `${key} is in the Factory settings group`);
     assert.ok(new RegExp(`${key}: true`).test(src), `${key} defaults to on`);
     assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'factory', file), 'utf8').includes(`'${key}'`), `${file} reads ${key}`);
@@ -120,6 +120,34 @@ test('train: the unloading belt and its posts keep off the robot roads; the trai
   assert.ok(T.trainDelay(0) >= 50 && T.trainDelay(1) <= 180 && T.trainDelay(0) < T.trainDelay(1));
 });
 
+// ── 4. factory cat
+const GARAGE = { x0: 3.2, x1: 6.6, z0: 16.4, z1: 19 }; // the repair garage's footprint (vehicles/tow-truck.ts)
+test('cat: the crates and every walk between them stay in the front yard, clear of the roads, the garage and the halls', async () => {
+  const C = await importDist('factory/cat.js'), N = C.PERCHES.length; assert.ok(N >= 4, 'several crates to choose from');
+  const garageDist = (x, z) => Math.max(GARAGE.x0 - x, x - GARAGE.x1, GARAGE.z0 - z, z - GARAGE.z1);
+  for (let i = 0; i < N; i++) {
+    const p = C.PERCHES[i]; assert.ok(roadClear(p.x, p.z) > 1.2 && garageDist(p.x, p.z) > 1.5 && allHallsDist(p.x, p.z) > 4, `crate ${i} at (${p.x}, ${p.z}) is clear`);
+    for (let j = 0; j < N; j++) { if (i === j) continue; assert.ok(Math.hypot(p.x - C.PERCHES[j].x, p.z - C.PERCHES[j].z) > 3, `crates ${i} and ${j} are apart`);
+      const [a, b] = C.catLeg(i, j); for (const [x, z] of samples([a, b], .25)) { assert.ok(roadClear(x, z) > .9, `walk ${i}->${j}: (${x.toFixed(1)}, ${z.toFixed(1)}) is near a road`); assert.ok(garageDist(x, z) > 1, `walk ${i}->${j} passes the garage`); assert.ok(allHallsDist(x, z) > 3); } }
+  }
+  assert.ok(C.PERCHES.some(p => p.near) && C.PERCHES.some(p => !p.near), 'some crates by the road (a robot can chase the cat off), some in quiet corners');
+});
+
+test('cat: a passing robot chases it off; it flees to a quiet crate, otherwise it wanders to any other', async () => {
+  const C = await importDist('factory/cat.js'), p = C.PERCHES[C.PERCHES.findIndex(q => q.near)], R = C.SCARE;
+  const rb = (dx, o = {}) => ({ x: p.x + dx, z: p.z, v: 2, born: 1, dying: 0, ...o });
+  assert.equal(C.scaredBy([rb(R - .1)], p.x, p.z), true, 'a moving robot close by');
+  assert.equal(C.scaredBy([rb(R + .5)], p.x, p.z), false, 'too far');
+  assert.equal(C.scaredBy([rb(1, { v: 0 })], p.x, p.z), false, 'a parked robot does not bother it');
+  assert.equal(C.scaredBy([rb(1, { dying: 1 }), rb(1, { born: 0 })], p.x, p.z), false, 'robots that are not really there are ignored');
+  assert.equal(C.scaredBy([], p.x, p.z), false);
+  for (let from = 0; from < C.PERCHES.length; from++) for (const r of [0, .3, .6, .99]) {
+    const f = C.nextPerch(from, true, r), w = C.nextPerch(from, false, r);
+    assert.notEqual(f, from); assert.notEqual(w, from); assert.equal(C.PERCHES[f].near, false, 'a chased cat runs for a quiet crate'); assert.ok(w >= 0 && w < C.PERCHES.length);
+  }
+  assert.ok(C.napTime(0) >= 20 && C.napTime(1) <= 90 && C.napTime(0) < C.napTime(1));
+});
+
 // ── headless smoke: the built scene with two empty halls (one sim per process, so all the scenery smoke checks share it)
 const mkProject = (id, n) => ({ id, name: id, cwd: '', branch: '', color: '#88aaff', tasks: [], lastActivity: n, needsHuman: 0 });
 let simP = null;
@@ -149,7 +177,18 @@ test('train (scene): a delivery runs home -> spur -> unload -> home, the cars st
   assert.ok(tr.info().delivered >= 1, 'the cargo went over the belt');
 });
 
-const failEv =(p) => ({ id: 'e1', t: 1, type: 'failed', agentId: 'a', projectId: p, level: 'error', text: '' });
+test('cat (scene): it naps on a crate; a scare sends it down, along a clear walk, up onto another crate, where it naps again', async () => {
+  const { fac } = await withHalls(), cat = fac.cat, C = await importDist('factory/cat.js');
+  const i0 = cat.info().perch; assert.equal(cat.info().ph, 'nap'); assert.equal(cat.scare(), true, 'a scare takes');
+  assert.equal(cat.scare(), false, 'already startled: a second scare changes nothing');
+  const phases = new Set(), seen = [];
+  for (let t = 0; t < 60 && !(cat.info().ph === 'nap' && cat.info().perch !== i0); t += .05) { fac.step(.05); phases.add(cat.info().ph); seen.push(cat.info().at); }
+  for (const p of ['startle', 'down', 'walk', 'up']) assert.ok(phases.has(p), `phase ${p} happened`);
+  assert.equal(cat.info().ph, 'nap'); assert.notEqual(cat.info().perch, i0, 'on another crate'); assert.equal(C.PERCHES[cat.info().perch].near, false, 'a quiet one');
+  for (const [x, y, z] of seen) { assert.ok(roadClear(x, z) > .8, `the cat at (${x}, ${z}) stayed off the roads`); assert.ok(y >= 0 && y < 2); }
+});
+
+const failEv = (p) => ({ id: 'e1', t: 1, type: 'failed', agentId: 'a', projectId: p, level: 'error', text: '' });
 test('drone (scene): an error event sends it to that hall, it sweeps and leaves; with no error it still picks a hall', async () => {
   const { fac, api } = await withHalls(), dr = fac.drone;
   assert.equal(dr.info().running, false);

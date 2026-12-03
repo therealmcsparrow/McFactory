@@ -60,6 +60,7 @@
       "../../dist/dunes/types.js": "web/dunes/types.js",
       "../../dist/dunes/world.js": "web/dunes/world.js",
       "../../dist/factory/arms.js": "web/factory/arms.js",
+      "../../dist/factory/cat.js": "web/factory/cat.js",
       "../../dist/factory/crates.js": "web/factory/crates.js",
       "../../dist/factory/crew.js": "web/factory/crew.js",
       "../../dist/factory/drone.js": "web/factory/drone.js",
