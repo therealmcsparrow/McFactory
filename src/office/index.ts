@@ -84,7 +84,7 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const shops = makeShops(OS, SHOP_SITE), life = makeShoppers(OS, shops), visit = makeShopVisitors(OS, shops, life), deliv = makeDeliveries(OS, shops, visit);
   let shopForce: number | null = null; // probe shops(b): hold the busyness at b (null: follow the snapshots again)
   { const f0 = OS.frame, s0 = OS.sync;
-    OS.frame = (dt, t) => { f0(dt, t); life.frame(dt, t); visit.frame(dt); deliv.frame(dt); };
+    OS.frame = (dt, t) => { fn++; f0(dt, t); life.frame(dt, t); visit.frame(dt); deliv.frame(dt); };
     OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); const b = shopForce ?? busyness(st); life.setBusy(b); visit.setBusy(b); deliv.setBusy(b); }; }
   // ── patrol cars cruising the town, now and then a speeder pulled over for a ticket (patrol.ts; setting patrols): stepped after the frame (after stepFolk) ──
   const patrols = makePatrols(OS); { const f0 = OS.frame; OS.frame = (dt, t) => { f0(dt, t); patrols.frame(dt, t); }; }
@@ -121,7 +121,11 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const pizza = makePizzaScooter(OS); // the pizza scooter (pizza-scooter.ts): drives the town's lanes to the office that has been running longest
   const cleaners = makeWindowCleaners(OS); // the window cleaners' gondola on an office face (window-cleaners.ts)
   const lunch = makeFoodTruck(OS); // the lunch food truck by the park (food-truck.ts): its customers walk the same graph and are in OS.feet too
-  OS.feet = () => dogs ? [...dogs.feet(), ...lunch.feet()] : lunch.feet(); // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive)
+  // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive). Every vehicle asks every frame, so both
+  // lists are made once a frame (fn counts the frames); walkers() is the people alone, without the dogs (the rain's umbrellas)
+  let fn = 0; const feetC = { n: -1, v: [] as number[] }, walkC = { n: -1, v: [] as number[] };
+  OS.feet = () => { if (feetC.n !== fn) { feetC.n = fn; feetC.v = dogs ? dogs.feet().concat(lunch.feet()) : lunch.feet(); } return feetC.v; };
+  OS.walkers = () => { if (walkC.n !== fn) { walkC.n = fn; walkC.v = dogs ? dogs.walkers().concat(lunch.feet()) : lunch.feet(); } return walkC.v; };
   const kidCap = () => { try { return window.CWFun ? window.CWFun.get('kids') : 12; } catch (e) { return 12; } };
   let kidBusy = 3; const kidN = () => kidForce ?? Math.min(kidCap(), kidBusy); // the busyness says how many, the kids setting caps it (0: empty, the parents go too)
   window.addEventListener('cw-fun', e => { const d = (e as CustomEvent<{ key: string }>).detail; if (d && d.key === 'dogWalkers') dogs?.setMax(dogCap()); if (d && d.key === 'kids') kids.setCount(kidN()); });
@@ -181,6 +185,8 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
     // lunch(): the food truck (st: none | in | open | out, how long it stays open, who waits and walks, when the next lunch is); lunch('start'): a lunch now
     // cleaners(): the window cleaners (running, which office, seconds into the round); cleaners('start'): a round now
     // rain(): the passing rain (st: none | rain | drying, seconds in, wetness 0..1, umbrellas up); rain('start'): a shower now
+    // feet(): what traffic gives way to (same: one array for the whole frame, not one per vehicle), dogs: the dog walkers' x, z, dog x, dog z
+    feet: () => ({ same: !!OS.feet && OS.feet() === OS.feet(), dogs: dogs ? dogs.feet().slice() : [] }),
     rain(cmd?: 'start') { const started = cmd === 'start' ? rain.start() : undefined; return { ...rain.stats(), started }; },
     // pizza(): the pizza scooter (st: none | in | door | out, which office, whether the data picked it); pizza('start'): an order now
     pizza(cmd?: 'start') { const started = cmd === 'start' ? pizza.start() : undefined; return { ...pizza.stats(), started }; },

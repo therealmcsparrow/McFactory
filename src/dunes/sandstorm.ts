@@ -40,7 +40,8 @@ export function makeSandstorm(ctx: SceneCtx, folk: Folk, on: () => boolean) {
   function frame(dt: number) {
     if (t < 0) { if (reduced) return; wait -= dt; if (wait <= 0) { if (on()) start(false); else wait = 30; } return; }
     t += dt;
-    if (t >= STORM.total) { t = -1; wait = 240 + Math.random() * 240; tint(0); wall.visible = false; if (was) { folk.shelter(false); was = false; } return; }
+    // over, or switched off mid-storm (it clears at once: sky back, wall gone, the townsfolk out again)
+    if (t >= STORM.total || !on()) { t = -1; wait = 240 + Math.random() * 240; tint(0); wall.visible = false; if (was) { folk.shelter(false); was = false; } return; }
     const k = stormK(t); tint(k);
     const s = shelterAt(t); if (s !== was) { folk.shelter(s); was = s; }
     const front = stormFront(t);

@@ -117,6 +117,7 @@ export function makeShiftChange(FS: FactoryState) {
   }
   function tick(dt: number) {
     simT += dt;
+    if (!on && huts.size) { for (const h of huts.values()) h.g.removeFromParent(); huts.clear(); } // off: no hut is left standing (one is put up again with the next shift)
     if (!run) { if (!on) return; countdown -= dt; if (countdown > 0) return; if (!begin()) { countdown = 10; return; } }
     const r = run!, f = r.f;
     if (!on || facs.get(f.id) !== f) { finish(); return; }
@@ -131,7 +132,7 @@ export function makeShiftChange(FS: FactoryState) {
     if (ph.name === 'done' || (ph.name === 'swap' && ws.every(w => w.st === 'done'))) finish();
   }
   const f0 = FS.frame; FS.frame = (dt, t) => { f0(dt, t); tick(dt); };
-  return { info: () => ({ on, running: !!run, hall: run ? run.f.id : null, t: run ? +run.t.toFixed(1) : 0, countdown: +countdown.toFixed(1), simT: +simT.toFixed(1),
+  return { info: () => ({ on, running: !!run, hall: run ? run.f.id : null, t: run ? +run.t.toFixed(1) : 0, countdown: +countdown.toFixed(1), simT: +simT.toFixed(1), huts: [...huts.values()].filter(h => h.g.parent).length,
       workers: run ? ws.filter(w => w.st === 'walk').map(w => ({ out: w.out, at: W(run!.f, w.x, 0, w.z).toArray().map(v => +v.toFixed(2)) })) : [] }),
     now: () => (run || !on ? false : begin()) };
 }

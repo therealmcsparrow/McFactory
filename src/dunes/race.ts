@@ -29,7 +29,8 @@ export function makeRace(ctx: SceneCtx, on: () => boolean) {
   function frame(dt: number, tm: number) {
     if (t < 0) { root.visible = false; if (reduced || !on()) return; wait -= dt; if (wait <= 0) start(false); return; }
     t += dt;
-    if (t >= T) { t = -1; wait = 180 + Math.random() * 180; root.visible = false; return; }
+    // over, or switched off mid-race: the bikes go, and the Race button's ride-along ends with it (follow sees t < 0)
+    if (t >= T || !on()) { t = -1; wait = 180 + Math.random() * 180; root.visible = false; return; }
     let seen = false;
     for (let i = 0; i < RACE_N; i++) {
       const s = raceDist(i, t), [x, z, yaw] = raceAt(a0, RACE_LANES[i], s), B = bikes[i];

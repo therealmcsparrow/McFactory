@@ -81,7 +81,7 @@ export function makePassingRain(OS: OfficeState): PassingRain {
       geo.attributes.position.needsUpdate = true;
     }
     // the umbrellas: over the walkers the band is on (a slot keeps its openness; no walker in it: shut)
-    const F = OS.feet ? OS.feet() : []; let n = 0;
+    const F = OS.walkers ? OS.walkers() : []; let n = 0;
     for (let i = 0; i < UMBRELLAS; i++) {
       const wx = F[i * 2], wz = F[i * 2 + 1], has = wx !== undefined && raining_ && raining(wx, t, x0, x1);
       ks[i] = umbrella(ks[i], has ? 1 : 0, dt); const u = bumps[i]; u.visible = ks[i] > .01;
@@ -94,7 +94,7 @@ export function makePassingRain(OS: OfficeState): PassingRain {
   const off = window.CWFun ? window.CWFun.on((k, v) => { if (k === 'passingRain') { on_ = v !== false; if (!on_) { stop(); } else nextT = firstRain(Math.random()); } }) : null;
   return {
     frame, start,
-    stats: () => ({ on: on_ && !reduced, st: t < 0 ? 'none' : t <= SWEEP ? 'rain' : 'drying', t: +Math.max(0, t).toFixed(1), wet: +wet(t).toFixed(2), umbrellas: shown, next: +Math.max(0, nextT).toFixed(0), showers }),
+    stats: () => ({ on: on_ && !reduced, st: t < 0 ? 'none' : t <= SWEEP ? 'rain' : 'drying', t: +Math.max(0, t).toFixed(1), wet: +wet(t).toFixed(2), umbrellas: shown, at: bumps.filter((u, i) => u.visible && ks[i] > .5).map(u => [+u.position.x.toFixed(2), +u.position.z.toFixed(2)]), next: +Math.max(0, nextT).toFixed(0), showers }),
     dispose() { if (off) off(); stop(); scene.remove(lines); geo.dispose(); mat.dispose(); for (const u of bumps) { scene.remove(u); (u.material as THREE.Material).dispose(); } cg.dispose(); ug.dispose(); wetMat.dispose(); },
   };
 }

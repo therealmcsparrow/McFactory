@@ -54,6 +54,7 @@ export interface DogWalkers {
   frame: (dt: number, t: number) => void;
   stats: () => DogWalkerStats;
   feet: () => number[];                            // walkers and dogs on the go, as x, z pairs (once a frame; traffic stops for them)
+  walkers: () => number[];                         // the walkers alone, as x, z pairs (once a frame; the rain's umbrellas)
   dispose: () => void;
 }
 
@@ -399,8 +400,10 @@ export function makeDogWalkers(OS: DogsOS, net: WalkNet): DogWalkers {
   }
 
   setMax(DOG_DEFAULT);
-  const fc: { t: number; v: number[] } = { t: -1, v: [] }; // (the feet, kept for one frame: every vehicle asks)
+  const fc: { t: number; v: number[] } = { t: -1, v: [] }, wc: { t: number; v: number[] } = { t: -1, v: [] }; // (the feet, kept for one frame: every vehicle asks)
   return { group, setMax, frame,
+    /** the walkers alone (no dogs), as x, z pairs: who holds an umbrella */
+    walkers() { if (wc.t !== age) { wc.t = age; wc.v = []; for (const W of all) if (W.on && W.k > .3) wc.v.push(W.x, W.z); } return wc.v; },
     feet() { if (fc.t !== age) { fc.t = age; fc.v = []; for (const W of all) if (W.on && W.k > .3) fc.v.push(W.x, W.z, W.dog.x, W.dog.z); } return fc.v; },
     stats() { let active = 0, walking = 0, leaving = 0, chatting = 0, sniffing = 0, sitting = 0, min = Infinity, dmin = Infinity, gmin = Infinity;
       for (const W of all) { if (!W.on) continue; active++; if (W.k > .5) gmin = Math.min(gmin, gapTo(W.dog, W.x, W.z)); if (W.leaving) leaving++; if (W.state === 'chat') chatting++; else if (W.state === 'sniff') sniffing++; else if (W.state === 'stand') sitting++; else if (W.v > .05) walking++;
