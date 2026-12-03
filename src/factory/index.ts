@@ -62,6 +62,7 @@ export function buildScene(ctx: SceneCtx) {
     docks: () => docks.filter(Boolean).map(dk => ({ k: dk.k, q: dk.queue.length, res: dk.reserved, cl: dk.claims || 0, st: !!stopOf({ kind: 'dock', dk }), f: !!dk.f })),
     flood(n: number) { const fs = [...facs.values()]; for (let i = 0; i < n && fs.length; i++) { const f = fs[i % fs.length], c = newCrate(crateCol('qa')); if (!c) return; // test hook: crates straight onto docks
       W(f, XC, (f.crossTop ?? BELT_TOP) + CRATE_BASE, 0, c.w); c.dock = f.dock; c.st = 'hop'; c.t = 0; c.from = c.w.clone(); c.qi = f.dock.queue.length; f.dock.queue.push(c); stats.docked++; FS.rateAcc++; } },
+    dockLoad(k: number, n: number) { const dk = FS.dockFor(k); for (let i = 0; i < n; i++) { FS.dockCrate(dk, crateCol('qa')); stats.docked++; FS.rateAcc++; } return dk.queue.length; }, // test hook: crates straight onto dock k (no hall needed)
     armPts: () => [...arms.values(), ...dyingArms].map(A => ({ id: A.a.id, line: A.line.id, si: A.si, s: A.scale, pts: ['turn', 'sh', 'el', 'wr', 'held'].map(n => A[n as ArmNode].getWorldPosition(new THREE.Vector3()).toArray()) })), // test hook: arm joint world positions
     breakdown: (id?: number) => BRK.force(id), tow: () => BRK.info(), // test hooks: force a breakdown (any eligible robot, or robot id), breakdown phase
     view(x: number, z: number, zoom: number) { controls.autoRotate = false; controls.target.set(x, 0, z); camera.position.set(x + 30, 31, z + 30); camera.zoom = zoom; camera.updateProjectionMatrix(); },
