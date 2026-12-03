@@ -2,6 +2,12 @@
 
 All notable changes to this project are listed here.
 
+## Unreleased
+
+### Fixed
+
+-   A question that was released to the terminal (hold time ran out) no longer counts as "Question for you" or Needs you: no alert, badge or modal for it, and an open modal drops it. The read-only mirror card stays in the session detail.
+
 ## 0.1.15 - 2026-12-03
 
 ### Added

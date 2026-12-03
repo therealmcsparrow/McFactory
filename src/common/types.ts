@@ -25,7 +25,7 @@ export interface Task {
   id: string; projectId: string; title: string; status: AgentStatus; startedAt: number; endedAt: number | null; lastActivity: number;
   agents: Agent[]; aicoId: string | null; aicoIdSource: string | null; mode: 'brainstorm' | 'cooler' | null;
   needsHuman: boolean; needReason: NeedReason | null; needSince: number | null;
-  owned: boolean; chat: { alive: boolean; busy: boolean; pending: number } | null; ext: { pending: number } | null;
+  owned: boolean; chat: { alive: boolean; busy: boolean; pending: number } | null; ext: { pending: number; held: number } | null;
   peer: { live: boolean; canSend: boolean; rc?: boolean } | null; openBy: 'process' | 'recent' | null; closed: boolean;
 }
 export interface Project { id: string; name: string; cwd: string; branch: string; color: string; tasks: Task[]; lastActivity: number; needsHuman: number }

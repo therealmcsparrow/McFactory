@@ -545,7 +545,8 @@ function needsOf(main, subs, now) { // -> Map agentId -> {reason, since}
   const oc = chats.get(main.sessionId); // dashboard-owned session with a pending permission/question: authoritative
   if (oc && oc.alive && oc.pending.size) { const r = [...oc.pending.values()][0]; out.set(main.id, { reason: r.tool_name === 'AskUserQuestion' ? 'question' : 'approval', since: r.ts }); return out; }
   const ep = ext.get(main.sessionId); // terminal/desktop session the dashboard can answer through a hook
-  if (ep && ep.size) { const r = [...ep.values()][0]; out.set(main.id, { reason: r.kind === 'ask' ? 'question' : 'approval', since: r.ts }); return out; }
+  const held = ep ? [...ep.values()].filter(p => !p.released) : []; // a released mirror is shown in the terminal already: never a needs-you
+  if (held.length) { const r = held[0]; out.set(main.id, { reason: r.kind === 'ask' ? 'question' : 'approval', since: r.ts }); return out; }
   const ls = live && live.get(main.sessionId);
   if (live !== null) { // authoritative live state
     if (!ls) return out;
@@ -675,7 +676,7 @@ function buildSnapshot(hours) {
     t.status = st.includes('running') ? 'running' : st.includes('waiting') ? 'waiting' : st.includes('failed') && t.agents[0].status === 'failed' ? 'failed' : 'done';
     t.endedAt = t.status === 'done' || t.status === 'failed' ? Math.max(...t.agents.map(x => x.lastActivity)) : null;
     t.lastActivity = Math.max(...t.agents.map(x => x.lastActivity));
-    { const oc = chats.get(t.id); t.owned = !!oc; t.chat = oc ? { alive: oc.alive, busy: oc.busy, pending: oc.pending.size } : null; const ep = ext.get(t.id); t.ext = ep && ep.size ? { pending: ep.size } : null;
+    { const oc = chats.get(t.id); t.owned = !!oc; t.chat = oc ? { alive: oc.alive, busy: oc.busy, pending: oc.pending.size } : null; const ep = ext.get(t.id); t.ext = ep && ep.size ? { pending: ep.size, held: [...ep.values()].filter(p => !p.released).length } : null;
       const ps = peerState.get(t.id); t.peer = !oc && procs.has(t.id) ? { live: true, canSend: ps ? ps.canSend : true, rc: rcs.has(t.id) } : null; } // rc: a flag; the link itself only goes out on the token-gated peer stream // flags only, never text
     // open = a live Claude Code process holds the session (~/.claude/sessions/<pid>.json, pid alive), else recent transcript activity
     // a dashboard session that has ended is closed right away (Stop), not after OPEN_MS of quiet
