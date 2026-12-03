@@ -104,16 +104,19 @@ test('race: the camera point (Race button) stays on the ring next to the leader,
   assert.ok(Math.hypot(last[0] - fx, last[1] - fz) < 1, 'at the end it waits at the finish line');
 });
 
-test('campfire: the spot by the cantina is clear of streets, pavements, buildings, pads and stories, and walkers route round it', async () => {
+test('campfire: the spot by the cantina is clear of streets, pavements, buildings, pads and stories, in sight from the overview, and walkers route round it', async () => {
   const [P, T, PL] = await Promise.all([data('scenery-plan.js'), data('terrain.js'), data('plan.js')]);
   const deps = { inside: T.inside, fixed: T.TOWN_FIXED, streets: T.TOWN_STREETS.radial.map(s => s.a), streetHw: T.TOWN_STREETS.radial[0].hw, maxR: T.SETTLE_R - 1 };
   const sobs = PL.storyObs(PL.planStories(T.BUILDINGS, deps), T.BUILDINGS);
   const b = T.BUILDINGS.find(q => q.k === 'cantina'); assert.ok(b, 'the town has a cantina');
   const door = [b.x + Math.sin(b.a) * (b.d / 2 + 1.1), b.z + Math.cos(b.a) * (b.d / 2 + 1.1)];
   const blocked = P.campBlocked({ obs: [...T.TOWN_OBS, ...T.ROAD_OBS, ...sobs], inside: T.inside, park: T.PARK, onRoad: (x, z, m) => T.roadAt(x, z, m) || T.paveAt(x, z, m) });
-  const spot = P.campfireSpot(door, T.SETTLE_R - 4, blocked); assert.ok(spot, 'there is room for a fire');
+  const solid = (px, pz) => T.TOWN_OBS.some(o => T.inside(o, px, pz, 0));
+  const spot = P.campfireSpot(door, T.SETTLE_R - 4, blocked, (px, pz) => P.viewHidden(px, pz, solid)); assert.ok(spot, 'there is room for a fire');
   const [x, z] = spot, R = P.CAMP.r;
   assert.ok(Math.hypot(x - b.x, z - b.z) < 16, 'outside the cantina');
+  // the overview looks down the (1, 1, 1) diagonal: no building, hall or bay stands within 6 m of the fire on the camera's side
+  for (let s = 0; s <= 6; s += .2) assert.ok(!solid(x + s / Math.SQRT2, z + s / Math.SQRT2), `nothing in front of the fire, ${s.toFixed(1)} m toward the camera`);
   assert.ok(Math.hypot(x, z) + R < T.SETTLE_R, 'in town');
   for (const o of [...T.TOWN_OBS, ...T.ROAD_OBS, ...sobs]) assert.ok(!T.inside(o, x, z, R), 'clear of every building, pad, story and their margins');
   for (const [px, pz] of T.PARK) assert.ok(Math.hypot(px - x, pz - z) > R, 'clear of the parked ships\' posts');

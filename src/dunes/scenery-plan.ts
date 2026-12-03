@@ -63,13 +63,19 @@ export const CAMP = { r: 2.2, seat: 1.5 };
 export interface CampDeps { obs: unknown[]; inside(o: never, x: number, z: number, m: number): boolean; park: [number, number][]; onRoad(x: number, z: number, m: number): boolean }
 export const campBlocked = (D: CampDeps) => (x: number, z: number, m: number) =>
   D.obs.some(o => D.inside(o as never, x, z, m)) || D.park.some(([px, pz]) => Math.hypot(px - x, pz - z) < m + 1) || D.onRoad(x, z, m) || [0, 1, 2, 3, 4, 5, 6, 7].some(i => D.onRoad(x + Math.cos(i * Math.PI / 4) * m, z + Math.sin(i * Math.PI / 4) * m, 0));
-/** The nearest free spot to the door [x, z]: blocked(x, z, m) says whether a disc of radius m there would touch anything in the way; maxR keeps it inside the town. */
-export function campfireSpot(door: [number, number], maxR: number, blocked: (x: number, z: number, m: number) => boolean): [number, number] | null {
+/** Whether a fire at [x, z] is out of sight from the overview, which looks down the (1, 1, 1) diagonal: solid(x, z) says
+ *  whether something stands there; anything up to about 5 m tall within 6 m on the camera's side hides the flames. */
+export function viewHidden(x: number, z: number, solid: (x: number, z: number) => boolean): boolean {
+  for (let s = 0; s <= 6; s += .2) if (solid(x + s / Math.SQRT2, z + s / Math.SQRT2)) return true;
+  return false;
+}
+/** The nearest free spot to the door [x, z]: blocked(x, z, m) says whether a disc of radius m there would touch anything in the way; maxR keeps it inside the town; hidden(x, z), if given, rules out spots out of sight. */
+export function campfireSpot(door: [number, number], maxR: number, blocked: (x: number, z: number, m: number) => boolean, hidden?: (x: number, z: number) => boolean): [number, number] | null {
   const c: [number, number, number][] = [];
   for (let x = door[0] - 14; x <= door[0] + 14; x += .5) for (let z = door[1] - 14; z <= door[1] + 14; z += .5) c.push([x, z, Math.hypot(x - door[0], z - door[1])]);
   c.sort((a, b) => a[2] - b[2]);
   for (const [x, z] of c) {
-    if (Math.hypot(x, z) > maxR || blocked(x, z, CAMP.r)) continue;
+    if (Math.hypot(x, z) > maxR || blocked(x, z, CAMP.r) || hidden?.(x, z)) continue;
     let ok = true; for (let k = 0; k < 5 && ok; k++) { const a = k / 5 * Math.PI * 2 + .3; ok = !blocked(x + Math.cos(a) * CAMP.seat, z + Math.sin(a) * CAMP.seat, .4); }
     if (ok) return [x, z];
   }

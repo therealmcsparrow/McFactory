@@ -73,6 +73,6 @@ export function makeHerd(ctx: SceneCtx, on: () => boolean) {
   }
   /** Send a herd across now (probes), unless one is out. */
   const force = () => { if (!on() || reduced || k >= 0) return false; wait = 0; return true; };
-  const stats = () => ({ herd: was && root.visible, herdK: +k.toFixed(2) });
+  const stats = () => ({ herd: was && root.visible, herdK: +k.toFixed(2), herdAt: k < 0 ? null : herdAt(a0, dir, Math.max(0, Math.min(1, k)), 0).map(v => +v.toFixed(1)) });
   return { frame, stats, force };
 }
