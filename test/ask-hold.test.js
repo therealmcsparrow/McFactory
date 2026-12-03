@@ -133,3 +133,16 @@ test('invalid stored value: the question is held 60 s, not released early', asyn
   const m = await meta(); await answerReq(m.pending[0].id, 'Red'); await settle(hook, 2000);
   closeDash();
 });
+
+test('a released mirror does not count as needing you (held 0, no question need); a held question does', async () => {
+  await reset(); await setHold(1); await open();
+  const hook = ask();
+  assert.ok(await until(async () => (await pending()) === 1, 3000));
+  let t = await h.task(S.sid);
+  assert.equal(t.ext.held, 1, 'held question counts'); assert.equal(t.needReason, 'question');
+  assert.notEqual(await settle(hook, 4000), 'pending');
+  t = await h.task(S.sid);
+  assert.equal(t.ext.pending, 1, 'mirror card still listed'); assert.equal(t.ext.held, 0, 'but not held');
+  assert.notEqual(t.needReason, 'question', 'released mirror is not a needs-you question');
+  closeDash();
+});

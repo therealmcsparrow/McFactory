@@ -388,10 +388,11 @@
   let sessTasks = new Set<string>(); // taskIds of every session the dashboard did not start (open or closed): the panel shows them, closed ones offer Remote Control and Dismiss
   const extErr = h('div', { class: 'chat-err', role: 'alert' });
   const extPend = h('div', { class: 'chat-pend', 'aria-label': 'Prompts waiting for you' });
+  const extMirror = h('div', { class: 'chat-pend', 'aria-label': 'Questions shown in the terminal' }); // released mirrors: read-only, never in the alert modal
   const extModal = askModal('Needs you', extPend, extErr);
   const extPanel = h('section', { id: 'ext-prompt', class: 'chat ext', 'aria-label': 'Prompt waiting for you', hidden: true },
     h('div', { class: 'chat-head', 'data-s': 'ask' }, h('i', { class: 'dot' }), h('span', { class: 'grow2', text: 'Needs you' })),
-    extModal.reopen,
+    extModal.reopen, extMirror,
     h('div', { class: 'chat-note', text: 'Terminal or desktop session. A permission prompt can also be answered there (the first answer wins); a question waits here for the hold time (Settings), then the terminal shows it too.' }));
   detailEl?.append(extPanel);
   let ecur: ExtCur | null = null; // {id, es, key}
@@ -400,16 +401,18 @@
     if (!id) { extPanel.hidden = true; if (!cur) detailEl?.classList.remove('has-chat'); closeExt(); extModal.sync('', false); return; }
     extPanel.hidden = false; detailEl?.classList.add('has-chat');
     if (ecur && ecur.id === id) return;
-    closeExt(); extPend.replaceChildren(); extErr.textContent = '';
+    closeExt(); extPend.replaceChildren(); extMirror.replaceChildren(); extErr.textContent = '';
     const c: ExtCur = ecur = { id, es: null, key: '' };
     const es = c.es = new EventSource(`/api/ext/${encodeURIComponent(id)}/stream?token=${encodeURIComponent(TOKEN)}`);
     es.addEventListener('meta', e => {
       if (ecur !== c) return; const d: { pending: ExtRequest[] } = JSON.parse(e.data), key = d.pending.map(r => r.id + (r.released ? '*' : '')).join(',');
       if (key === c.key) return; c.key = key;
-      extPend.replaceChildren(...d.pending.map(p => { const r = { request_id: p.id, tool_name: p.tool_name, display_name: p.tool_name, description: '', summary: p.summary, preview: '', questions: p.questions };
-        return p.kind === 'ask' ? (p.released ? renderMirror(r) : renderAsk(r, answerExt)) : renderPerm(r, answerExt, true); }));
+      const mk = (p: ExtRequest) => ({ request_id: p.id, tool_name: p.tool_name, display_name: p.tool_name, description: '', summary: p.summary, preview: '', questions: p.questions });
+      const heldL = d.pending.filter(p => !p.released), mirrL = d.pending.filter(p => p.released);
+      extPend.replaceChildren(...heldL.map(p => p.kind === 'ask' ? renderAsk(mk(p), answerExt) : renderPerm(mk(p), answerExt, true)));
+      extMirror.replaceChildren(...mirrL.map(p => renderMirror(mk(p))));
       if (!d.pending.length) extPanel.hidden = true; else { extPanel.hidden = false; detailEl?.classList.add('has-chat'); }
-      extModal.sync(key, true, 'Terminal or desktop session: a permission prompt can also be answered there (the first answer wins)');
+      extModal.sync(heldL.map(p => p.id).join(','), true, 'Terminal or desktop session: a permission prompt can also be answered there (the first answer wins)');
     });
     es.onerror = () => { if (ecur === c && es.readyState === 2) extErr.textContent = 'Prompt stream closed.'; };
   }
@@ -553,13 +556,14 @@
   DS.subscribe(state => {
     const m = new Map<string, { task: Task; project: Project }>(); const n: Task[] = [];
     for (const p of state.projects) for (const t of p.tasks) if (t.owned) { m.set(t.id, { task: t, project: p }); if (t.chat && t.chat.pending > 0) n.push(t); }
-    const x = new Map<string, Task>(); for (const p of state.projects) for (const t of p.tasks) if (!t.owned && t.ext && t.ext.pending > 0) x.set(t.id, t);
+    const x = new Map<string, Task>(); for (const p of state.projects) for (const t of p.tasks) if (!t.owned && t.ext && t.ext.pending > 0) x.set(t.id, t); // pending: held + released mirrors (the detail panel shows both)
+    const hx: Task[] = []; for (const t of x.values()) if (t.ext!.held > 0) hx.push(t); // only a held question needs you: a released mirror is shown in the terminal already
     extTasks = x;
     const pt = new Set<string>(); for (const p of state.projects) for (const t of p.tasks) if (!t.owned && t.peer && t.peer.live) pt.add(t.id);
     peerTasks = pt;
     const st = new Set<string>(); for (const p of state.projects) for (const t of p.tasks) if (!t.owned) st.add(t.id);
     sessTasks = st;
-    for (const t of x.values()) n.push(t); // a terminal/desktop question held for the dashboard: the alert opens its panel
+    for (const t of hx) n.push(t); // a terminal/desktop question held for the dashboard: the alert opens its panel
     owned = m; needy = n; updateAlert(); tryWanted(); refreshDetail();
   });
 })();
