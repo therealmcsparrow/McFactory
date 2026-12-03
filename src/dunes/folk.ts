@@ -85,9 +85,11 @@ interface Person { F: Fig; x: number; z: number; yaw: number; face: number; ph: 
 /** Townsfolk the abduction (abduct.ts) has hold of: they stand still and the caller moves them. */
 export interface Held { F: Fig; x: number; z: number }
 
+const SLED = 1.15; // a sled's reach round its middle (it is 2 long, 1.1 wide)
 const BODY = .2, NAV_M = .45; // a walker's radius (two people stay 2 * BODY apart); the router's margin round obstacles
 
-export function makeFolk(ctx: SceneCtx, count: () => number) {
+/** sleds: the hover-sleds (haul.ts): walkers step round them and wait for one crossing in front. */
+export function makeFolk(ctx: SceneCtx, count: () => number, sleds: () => readonly { x: number; z: number }[] = () => []) {
   const { scene, reduced } = ctx;
   const obs = [...TOWN_OBS, ...PARK.map(([x, z]) => ({ x, z, r: 1 }))]; // a pad is drawn .9 across
   const nav = makeNav(obs, NAV_M);
@@ -109,6 +111,8 @@ export function makeFolk(ctx: SceneCtx, count: () => number) {
   };
   /** Is (x, z) clear of every building and pad for a body? */
   const open = (x: number, z: number) => !obs.some(o => inside(o, x, z, BODY + .02));
+  /** ...and of every sled */
+  const free = (x: number, z: number) => open(x, z) && !sleds().some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (SLED + BODY) ** 2);
   /** (x, z) pushed just outside the router's margin of every obstacle it is near (a few passes for corners). */
   const clearOf = (x: number, z: number): P2 => {
     for (let k = 0; k < 4; k++) {
@@ -151,13 +155,21 @@ export function makeFolk(ctx: SceneCtx, count: () => number) {
       if (f < -.25 || f > 1.8 || Math.abs(sd) > 2 * BODY + .45 || f >= near) continue;
       near = f; want = sd > .08 ? sd - (2 * BODY + .12) : sd < -.08 ? sd + 2 * BODY + .12 : 2 * BODY + .12;
     }
-    want = Math.max(-.65, Math.min(.65, want));
-    if (!open(bx + rx * want, bz + rz * want)) want = open(bx - rx * want, bz - rz * want) ? -want : 0;
+    let wide = .65;
+    for (const q of sleds()) {
+      const ox = q.x - bx, oz = q.z - bz, f = ox * dx + oz * dz, sd = ox * rx + oz * rz, R = SLED + BODY + .12;
+      if (f < -.5 || f > 2.6 || Math.abs(sd) > R + .45 || f >= near) continue;
+      near = f; want = sd > .08 ? sd - R : sd < -.08 ? sd + R : R; wide = 1.5;
+    }
+    want = Math.max(-wide, Math.min(wide, want));
+    if (!free(bx + rx * want, bz + rz * want)) want = free(bx - rx * want, bz - rz * want) ? -want : 0;
     const ns = p.side + (want - p.side) * Math.min(1, dt * 3.5);
-    if (open(bx + rx * ns, bz + rz * ns)) p.side = ns;
+    if (free(bx + rx * ns, bz + rz * ns)) p.side = ns;
     // step on, unless someone is right in front of where that would put us
     const s2 = Math.min(p.L, p.s + p.speed * dt), [cx, cz] = pathAt(p.path, s2), nx = cx + rx * p.side, nz = cz + rz * p.side;
     let block: Person | null = null;
+    // a sled where the step would put us: wait for it (never into it); one that stays in the way 2 s: turn and go somewhere else
+    for (const q of sleds()) { const ox = q.x - nx, oz = q.z - nz; if (ox * ox + oz * oz < (SLED + BODY) ** 2 && ox * (nx - p.x) + oz * (nz - p.z) > 0) { p.stuck += dt; if (p.stuck > 2) p.wait = .3 + Math.random() * .5; return false; } }
     for (const q of folk) {
       if (q === p) continue;
       const ox = q.x - nx, oz = q.z - nz;
@@ -167,7 +179,7 @@ export function makeFolk(ctx: SceneCtx, count: () => number) {
       p.stuck += dt;
       // someone standing in the way long enough moves on; a walker in the way goes first
       if (p.stuck > 1.5 && block.wait > 0 && !block.held) block.wait = Math.min(block.wait, .01);
-      const [bx2, bz2] = [bx + rx * p.side, bz + rz * p.side]; if (Math.hypot(bx2 - p.x, bz2 - p.z) > 1e-4 && open(bx2, bz2)) { p.x += (bx2 - p.x) * Math.min(1, dt * 4); p.z += (bz2 - p.z) * Math.min(1, dt * 4); }
+      const [bx2, bz2] = [bx + rx * p.side, bz + rz * p.side]; if (Math.hypot(bx2 - p.x, bz2 - p.z) > 1e-4 && free(bx2, bz2)) { p.x += (bx2 - p.x) * Math.min(1, dt * 4); p.z += (bz2 - p.z) * Math.min(1, dt * 4); }
       return false;
     }
     p.stuck = 0; p.s = s2;
@@ -203,6 +215,11 @@ export function makeFolk(ctx: SceneCtx, count: () => number) {
         moving = walk(p, dt);
         if (p.s >= p.L) { p.wait = 3 + Math.random() * 11; p.face = TOWN_SPOTS[p.spot][2] + (Math.random() - .5) * .8; }
       }
+      // a sled come up close (it turned, or stopped beside us): step out of its way
+      for (const q of sleds()) {
+        const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 1e-3, R = SLED + BODY;
+        if (d < R) { const k = Math.min(R - d, dt * 2.5) / d, x = p.x + dx * k, z = p.z + dz * k; if (open(x, z)) { p.x = x; p.z = z; } }
+      }
       const g = p.F.g; g.position.set(p.x, .13, p.z); g.rotation.y = p.yaw;
       const sw = moving ? Math.sin(p.ph) * .5 : 0; p.F.legL.rotation.x = sw; p.F.legR.rotation.x = -sw; p.F.body.position.y = moving ? Math.abs(Math.cos(p.ph)) * .03 : 0;
     }
@@ -233,5 +250,7 @@ export function makeFolk(ctx: SceneCtx, count: () => number) {
   const aliens = () => folk.filter(p => !p.held && p.F.kind !== 'human' && p.F.kind !== 'robed').length;
   /** Where everyone stands, for checks. */
   const where = () => folk.filter(p => !p.held).map(p => [p.x, p.z] as P2);
-  return { frame, stats, where, grab, release, stare, aliens, nodes: nav.nodes.length, spots: usable.length };
+  /** everyone on foot, live (haul.ts: a sled stops for them, and nudges on someone standing in its way) */
+  const walkers = () => folk;
+  return { frame, stats, where, walkers, grab, release, stare, aliens, nodes: nav.nodes.length, spots: usable.length };
 }

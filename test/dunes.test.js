@@ -163,6 +163,24 @@ test('the town: streets lined with rows of houses, bars on the plaza, nothing ov
   }
 });
 
+test('sled lanes: a lane each way on every avenue, a one-way plaza ring, all clear of the buildings and pavements', async () => {
+  const T = await load();
+  // a sled is 1.1 wide: its middle keeps .55 from everything sleds keep clear of (and from the parking pads and the mast)
+  const nav = T.makeNav([...T.ROAD_OBS, ...T.PARK.map(([x, z]) => ({ x, z, r: .9 }))], .55);
+  const segs = (pts, what) => { for (let i = 1; i < pts.length; i++) assert.ok(nav.clear(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]), `${what}: ${pts[i - 1].map(v => v.toFixed(1))} -> ${pts[i].map(v => v.toFixed(1))}`); };
+  segs([T.polarAt(0, T.SLED_RING), ...T.ringArc(0, .01)], 'the ring');
+  T.TOWN_STREETS.radial.forEach(({ a }, k) => {
+    const o = [T.polarAt(a + T.SLED_DA, T.SLED_RING), T.polarAt(a, T.SLED_INNER, T.SLED_LANE), ...T.avenueLane(k, true, T.SLED_INNER, T.SLED_MOUTH)];
+    const i = [T.polarAt(a, T.SLED_MOUTH, -T.SLED_LANE), ...T.avenueLane(k, false, T.SLED_MOUTH, T.SLED_INNER), T.polarAt(a - T.SLED_DA, T.SLED_RING)];
+    segs(o, `avenue ${k} out`); segs(i, `avenue ${k} in`);
+    // the two lanes pass with room between (sleds 1.1 wide)
+    for (const p of o.slice(1)) for (const q of i.slice(0, -1)) if (Math.abs(Math.hypot(...p) - Math.hypot(...q)) < .01) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) > 1.6);
+  });
+  // one way round: every arc runs against the angle, the out lane leaves the ring before the in lane joins it
+  for (const [a0, a1] of [[0, 1], [1, 0], [3, -3], [2, 2]]) { const b = T.ringTo(a0, a1); assert.ok(b <= a0 + 1e-9 && b > a0 - Math.PI * 2 - 1e-9); }
+  assert.ok(T.ringTo(1 + T.SLED_DA, 1 - T.SLED_DA) > 1 - T.SLED_DA - 1e-9 - 0 && T.ringTo(1 + T.SLED_DA, 1 - T.SLED_DA) < 1 + T.SLED_DA);
+});
+
 test('route and path helpers', async () => {
   const T = await load();
   const nav = T.makeNav([{ x: 0, z: 0, r: 2 }]);

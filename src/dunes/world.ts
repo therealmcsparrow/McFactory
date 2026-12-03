@@ -6,7 +6,7 @@ import { clamp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part, invisM } from './models.js';
 import { makeBillboard } from '../common/billboard.js';
-import { heightAt, openAt, pileSpot, PILE, SETTLE_R, PATROL_R, WALKER_R, DUEL_SPOTS, DEPOT_XZ, YARD_XZ, LAND_R, PARK, GARRISON, MAST, BUILDINGS, BAR_TABLES, TOWN_STREETS, HALL_R, HALL_H, HALL_OPEN, type Bld } from './terrain.js';
+import { heightAt, openAt, pileSpot, PILE, SETTLE_R, PATROL_R, WALKER_R, DUEL_SPOTS, DEPOT_XZ, YARD_XZ, LAND_R, PARK, GARRISON, MAST, BUILDINGS, BAR_TABLES, TOWN_STREETS, PAVE, HALL_R, HALL_H, HALL_OPEN, type Bld } from './terrain.js';
 
 const PLASTERS = ['#e8dbc0', '#d6c29d', '#e2cfa8', '#cdb48c'], CLOTH = ['#b8481f', '#2f6d8a', '#d39a2c', '#6d8a3a', '#8a3a6d'];
 /** A town building's wall height (the roof top is this plus the ledge). */
@@ -139,6 +139,22 @@ export function makeWorld(ctx: SceneCtx) {
     };
     for (const r of TOWN_STREETS.radial) strip(r.a, r.hw, TOWN_STREETS.rings[0][0], SETTLE_R - 1, st);
     for (const r of TOWN_STREETS.alleys) strip(r.a, r.hw, r.r0, TOWN_STREETS.rings[2][0], al);
+    // the pavements: a raised kerb of pale stone along both sides of every street, broken where another street crosses
+    const pv = mat('#dccaa6', { roughness: .95 }), Y = .19, RS = TOWN_STREETS.rings, RW = TOWN_STREETS.radial[0].hw;
+    const arc = (r0: number, r1: number) => { // a ring of pavement, between the radial streets
+      for (const { a } of TOWN_STREETS.radial) {
+        const g0 = a + Math.asin(RW / r1), g1 = a + Math.PI / 3 - Math.asin(RW / r1);
+        const rg = new THREE.RingGeometry(r0, r1, 24, 1, -g1, g1 - g0); rg.rotateX(-Math.PI / 2);
+        const m = new THREE.Mesh(rg, pv); m.position.y = Y; m.receiveShadow = true; scene.add(m);
+      }
+    };
+    RS.forEach(([r0, r1], i) => { if (i) arc(r0, r0 + PAVE); arc(r1 - PAVE, r1); });
+    const slab = (a: number, off: number, r0: number, r1: number) => {
+      const s = part(G.box, pv, r1 - r0, .1, PAVE, Math.cos(a) * (r0 + r1) / 2 - Math.sin(a) * off, Y - .05, Math.sin(a) * (r0 + r1) / 2 + Math.cos(a) * off, false);
+      s.rotation.y = -a; s.receiveShadow = true; scene.add(s);
+    };
+    const spans: [number, number][] = [[RS[0][1], RS[1][0]], [RS[1][1], RS[2][0]], [RS[2][1], SETTLE_R - 1]];
+    for (const { a } of TOWN_STREETS.radial) for (const [r0, r1] of spans) for (const k of [-1, 1]) slab(a, k * (RW - PAVE / 2), r0, r1);
   }
   { // the hall: a round wall with four doorways, a roof ring open in the middle, a crane beam across the opening
     const wallM = mat('#e3d3b4', { roughness: .9, side: THREE.DoubleSide }), roofM = mat('#cbb48c', { roughness: .85, side: THREE.DoubleSide });
@@ -172,11 +188,10 @@ export function makeWorld(ctx: SceneCtx) {
   const m4 = new THREE.Matrix4(), white = new THREE.Color('#ffffff');
   for (let i = 0; i < PILE; i++) { const [x, y, z] = pileSpot(i); m4.makeTranslation(YARD.x + x, y + FLOOR, YARD.z + z); pile.setMatrixAt(i, m4); pile.setColorAt(i, white); }
   pile.count = 0; scene.add(pile);
-  // the window total on a billboard to the depot's right as the camera sees it (+x −z), turned to the camera, up on the roof of
-  // the bazaar house that stands that way: nothing hangs over the depot and nothing stands in the streets
-  const BA = -Math.PI / 4, top = BUILDINGS.filter(b => b.k !== 'tank' && b.k !== 'dome' && Math.hypot(b.x, b.z) < 19)
-    .reduce((p, b) => { const e = Math.abs(Math.atan2(Math.sin(Math.atan2(b.z, b.x) - BA), Math.cos(Math.atan2(b.z, b.x) - BA))); return e < p[0] ? [e, b] as [number, Bld] : p; }, [9, null as Bld | null] as [number, Bld | null])[1];
-  const depBoard = makeBillboard(6, 2.6, .9), bxz: [number, number] = top ? [top.x, top.z] : [DEPOT_XZ[0] + 14, DEPOT_XZ[1] - 14];
-  depBoard.g.position.set(bxz[0], top ? BLD_H(top) + .16 : heightAt(bxz[0], bxz[1]), bxz[1]); depBoard.g.rotation.y = Math.PI / 4; scene.add(depBoard.g); ctx.addPickable(depBoard.board, { kind: 'total', id: 'total' });
+  // the window total on a board against the depot's side wall, the +x one the camera sees on its right: it stands inside the
+  // hall's own obstacle ring, so it blocks no path, and it stays under the roof edge, so nothing hangs over the depot
+  // hung on the hall's east wall (the side the camera sees): flat, its back plate touching the wall at the middle
+  const depBoard = makeBillboard(4.2, 1.9, .9, undefined, false), bx = DEPOT_XZ[0] + HALL_R + .19;
+  depBoard.g.position.set(bx, heightAt(bx, DEPOT_XZ[1]), DEPOT_XZ[1]); depBoard.g.rotation.y = Math.PI / 2; scene.add(depBoard.g); ctx.addPickable(depBoard.board, { kind: 'total', id: 'total' });
   return { updateSuns, pile, depBoard, ground };
 }

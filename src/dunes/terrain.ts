@@ -10,7 +10,7 @@ export const MAXF = 16, MAXROW = 5, CAP = 8, CAN_TOK = 20000, PILE = 250, PADCAP
 /** Farm-local layout (+z points away from the depot): rows, towers in a row, the pad, the homestead. */
 export const ROW0 = 1.2, ROWDZ = 3.2, TOWDX = 2.2, PADZ = -12, HOMEZ = -5;
 export const FARM_HX = 10, FARM_Z0 = -14, FARM_Z1 = 15.5;
-export const SETTLE_R = 40, PATROL_R = 84, WALKER_R = 134;
+export const SETTLE_R = 44.5, PATROL_R = 84, WALKER_R = 134;
 
 /** A farm slot: centre, outward unit vector f, farm-local +x unit vector p (world), heading angle. */
 export interface Slot { x: number; z: number; fx: number; fz: number; px: number; pz: number; a: number }
@@ -72,21 +72,24 @@ export const HALL_R = 6.4, HALL_H = 3.4, HALL_OPEN = 3.7;
  * rows along the streets, their fronts on the street: the bazaar (shops, bars, the cantina) faces the plaza, back to back
  * with a row facing the main street; past the main street two more rows back to back, then the outer street and its row. */
 const SECT = (k: number) => k / 6 * Math.PI * 2 + .4, MIDA = (k: number) => SECT(k + .5);
+/** Every street has a raised pavement this wide along the buildings (the shop counters, awning poles and bar tables stand
+ * on it, and the townsfolk's spots); the sleds keep to the road between them. The plaza side of the first ring has none. */
+export const PAVE = 1.4;
 export const TOWN_STREETS = {
   /** [inner, outer] radius of each ring street; the first is the plaza's edge, in front of the bazaar */
-  rings: [[12.4, 14.6], [21.6, 25.4], [31, 34]] as [number, number][],
-  radial: Array.from({ length: 6 }, (_, k) => ({ a: SECT(k), hw: 1.7, r0: 0 })),
-  alleys: [0, 2, 4].map(k => ({ a: MIDA(k), hw: .9, r0: 25.4 })),
+  rings: [[12.4, 16.8], [23.8, 29.4], [35.2, 40.6]] as [number, number][],
+  radial: Array.from({ length: 6 }, (_, k) => ({ a: SECT(k), hw: 3.2, r0: 0 })),
+  alleys: [0, 2, 4].map(k => ({ a: MIDA(k), hw: 1.1, r0: 29.4 })),
 };
 /** The garrison hall: on the town's rim in the middle of a sector, facing the gap between two inner farms, so its squads
  * march straight out. */
-const GA = MIDA(2), GR = 35.4;
+const GA = MIDA(2), GR = 42;
 export const GARRISON = { x: Math.cos(GA) * GR, z: Math.sin(GA) * GR, a: GA };
 export const GARRISON_DOOR: [number, number] = [Math.cos(GA) * (GR + 2.7), Math.sin(GA) * (GR + 2.7)];
 export const GARRISON_OUT: [number, number] = [Math.cos(GA) * (SETTLE_R + 5), Math.sin(GA) * (SETTLE_R + 5)];
 /** The spaceport bays: round landing pads out on the outer street, in the middle of the other three sectors. */
 export const PORT_R = 6.5;
-export const PORTS: [number, number][] = [5, 1, 3].map(k => [Math.cos(MIDA(k)) * 32.6, Math.sin(MIDA(k)) * 32.6]);
+export const PORTS: [number, number][] = [5, 1, 3].map(k => [Math.cos(MIDA(k)) * 37.9, Math.sin(MIDA(k)) * 37.9]);
 /** The radio mast: low enough for sleds to cruise over it. */
 export const MAST: [number, number, number] = [-7.6, 4.4, 6.5];
 
@@ -98,12 +101,17 @@ export const BUILDINGS: Bld[] = [];
 export const BAR_TABLES = (b: Bld) => [-b.w * .3, b.w * .3];
 /** Everything in town that nobody walks through (and the sled pads keep clear of). */
 export const TOWN_OBS: Obs[] = [];
+/** What the sleds keep clear of in town: the buildings with their pavements (a row's pavement runs along its front and its
+ * ends, on the radial streets), the hall, the mast, the bays, the garrison. */
+export const ROAD_OBS: Obs[] = [];
+const paved = (b: Bld): Obs => b.k === 'dome' || b.k === 'tank' ? { x: b.x, z: b.z, r: b.w / 2 + PAVE }
+  : { x: b.x, z: b.z, ux: Math.cos(b.a), uz: -Math.sin(b.a), hx: b.w / 2 + PAVE, hz: b.d / 2 + PAVE };
 {
   let s = 99; const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const base: Obs[] = [{ x: 0, z: 0, r: HALL_R + .3 }, { x: MAST[0], z: MAST[1], r: .5 }, ...PORTS.map(([x, z]) => ({ x, z, r: PORT_R + .3 })),
     { x: GARRISON.x, z: GARRISON.z, ux: -Math.sin(GA), uz: Math.cos(GA), hx: 3.6, hz: 2.3 }];
-  TOWN_OBS.push(...base);
-  const add = (b: Bld) => { BUILDINGS.push(b); TOWN_OBS.push(bldObs(b)); };
+  TOWN_OBS.push(...base); ROAD_OBS.push(...base);
+  const add = (b: Bld) => { BUILDINGS.push(b); TOWN_OBS.push(bldObs(b)); ROAD_OBS.push(paved(b)); };
   for (const [px, pz] of PORTS) { // two fuel tanks beside every bay
     const r = Math.hypot(px, pz), tx = -pz / r, tz = px / r;
     for (const k of [-1, 1]) { const x = px + tx * k * (PORT_R + 1.9) + px / r * 1.5, z = pz + tz * k * (PORT_R + 1.9) + pz / r * 1.5; add({ x, z, k: 'tank', w: 1.9, d: 1.9, a: 0, v: 0 }); }
@@ -113,11 +121,11 @@ export const TOWN_OBS: Obs[] = [];
   // bays and the garrison; a run is centred in the room it has
   type Band = { r0: number; r1: number; out: boolean; kinds: Bld['k'][] };
   const BANDS: Band[] = [
-    { r0: 14.6, r1: 18.4, out: false, kinds: ['shop'] }, // the bazaar; its bars and the cantina are placed below
-    { r0: 18.8, r1: 21.6, out: true, kinds: ['shop', 'house', 'house'] },
-    { r0: 25.4, r1: 28.2, out: false, kinds: ['house', 'house', 'dome', 'shop'] },
-    { r0: 28.6, r1: 31, out: true, kinds: ['house', 'house', 'dome'] },
-    { r0: 34, r1: 37, out: false, kinds: ['house', 'dome', 'house', 'house'] },
+    { r0: 16.8, r1: 20.6, out: false, kinds: ['shop'] }, // the bazaar; its bars and the cantina are placed below
+    { r0: 21, r1: 23.8, out: true, kinds: ['shop', 'house', 'house'] },
+    { r0: 29.4, r1: 32.2, out: false, kinds: ['house', 'house', 'dome', 'shop'] },
+    { r0: 32.6, r1: 35.2, out: true, kinds: ['house', 'house', 'dome'] },
+    { r0: 40.6, r1: 43.4, out: false, kinds: ['house', 'dome', 'house', 'house'] },
   ];
   const GAP = .3, gone = (k: Bld['k'], w: number, d: number, x: number, z: number, a: number) => {
     const ux = Math.cos(a), uz = -Math.sin(a), fx = Math.sin(a), fz = Math.cos(a), pts: [number, number][] = [[x, z]];
@@ -128,13 +136,14 @@ export const TOWN_OBS: Obs[] = [];
     : k === 'shop' ? [3 + R() * .7, D - R() * .5] : [2.6 + R() * 1, D - R() * .7];
   for (const B of BANDS) for (let s = 0; s < 6; s++) {
     const rIn = B.r0, D = B.r1 - B.r0, alley = B.r0 >= 24 && TOWN_STREETS.alleys.find(al => Math.abs(al.a - MIDA(s)) < .01);
-    const lo = SECT(s) + Math.asin((1.7 + .15) / rIn), hi = SECT(s + 1) - Math.asin((1.7 + .15) / rIn);
-    const runs: [number, number][] = alley ? [[lo, MIDA(s) - Math.asin((.9 + .1) / rIn)], [MIDA(s) + Math.asin((.9 + .1) / rIn), hi]] : [[lo, hi]];
+    const RW = TOWN_STREETS.radial[0].hw, AW = TOWN_STREETS.alleys[0].hw;
+    const lo = SECT(s) + Math.asin((RW + .15) / rIn), hi = SECT(s + 1) - Math.asin((RW + .15) / rIn);
+    const runs: [number, number][] = alley ? [[lo, MIDA(s) - Math.asin((AW + .1) / rIn)], [MIDA(s) + Math.asin((AW + .1) / rIn), hi]] : [[lo, hi]];
     for (const [a0, a1] of runs) {
       const row: { k: Bld['k']; w: number; d: number; da: number }[] = []; let used = 0;
       for (let i = 0; ; i++) {
         let k = B.kinds[Math.floor(R() * B.kinds.length)];
-        if (B.r0 < 15 && i === 1) k = s % 2 === 0 ? 'bar' : s === 3 ? 'cantina' : 'shop'; // three bars and the cantina on the plaza
+        if (B === BANDS[0] && i === 1) k = s % 2 === 0 ? 'bar' : s === 3 ? 'cantina' : 'shop'; // three bars and the cantina on the plaza
         let [w, d] = size(k, D); if (k === 'dome') d = w;
         const da = 2 * Math.atan(w / 2 / rIn) + GAP / rIn;
         if (used + da > a1 - a0) break;
@@ -152,7 +161,7 @@ export const TOWN_OBS: Obs[] = [];
       }
     }
   }
-  for (const b of BUILDINGS) if (b.k !== 'tank') TOWN_OBS.push(bldObs(b));
+  for (const b of BUILDINGS) if (b.k !== 'tank') { TOWN_OBS.push(bldObs(b)); ROAD_OBS.push(paved(b)); }
   // what stands in front of a building (world.ts draws it): shop counters, awning poles, a dome's porch, a bar's tables
   for (const b of BUILDINGS) {
     const ux = Math.cos(b.a), uz = -Math.sin(b.a), fx = Math.sin(b.a), fz = Math.cos(b.a);
@@ -212,7 +221,7 @@ export function farmObs(s: Slot): Obs[] {
 /** Guard post i (0..3): a line beside the pad, in front of the homestead door; world [x, z]. */
 export const postSpot = (s: Slot, i: number) => farmToWorld(s, 2.8 + i * .9, HOMEZ - 6.4);
 /** Where a duel may happen: open sand in the gaps between the inner farms (not the garrison's gap). */
-export const DUEL_SPOTS: [number, number][] = [0, 1, 3, 4, 5].map(i => { const a = (i + .5) / 6 * Math.PI * 2 + .4; return [Math.cos(a) * 50, Math.sin(a) * 50]; });
+export const DUEL_SPOTS: [number, number][] = [0, 1, 3, 4, 5].map(i => { const a = (i + .5) / 6 * Math.PI * 2 + .4; return [Math.cos(a) * 54, Math.sin(a) * 54]; });
 /** Obstacles for walkers, for the farms in these slots: one circle round the whole settlement, the farms, the duel grounds. */
 export const walkObs = (slots: number[]): Obs[] => [{ x: 0, z: 0, r: SETTLE_R + 1 }, ...DUEL_SPOTS.map(([x, z]) => ({ x, z, r: 3 })), ...slots.flatMap(i => farmObs(SLOTS[i]))];
 
@@ -233,6 +242,28 @@ export function pathAt(p: [number, number][], s: number): [number, number] {
     s -= l;
   }
   return p[p.length - 1];
+}
+
+/** The sleds' roads through town, so two never meet head on. Each avenue (radial street) has a lane each way, kept to the right
+ * (out: SLED_LANE along +(-sin a, cos a); in: the other side); the plaza ring is one-way, round the hall against the angle, so a
+ * sled leaves the ring for an avenue's out lane before it passes that avenue's in lane, and nobody crosses. The narrow ring
+ * streets further out carry no sleds. Past the town's edge (SLED_MOUTH) the sleds find their own way over the sand. */
+export const SLED_RING = 13.9, SLED_LANE = .9, SLED_INNER = 16.4, SLED_MOUTH = SETTLE_R + 1.5;
+export const SLED_DA = Math.asin(SLED_LANE / SLED_RING); // where an avenue's lanes meet the ring, either side of its middle
+export const polarAt = (a: number, r: number, off = 0): [number, number] => [Math.cos(a) * r - Math.sin(a) * off, Math.sin(a) * r + Math.cos(a) * off];
+/** Points along avenue k's out lane (away from the hall) or in lane, from radius r0 to r1 (the first point is one step on). */
+export function avenueLane(k: number, out: boolean, r0: number, r1: number): [number, number][] {
+  const a = TOWN_STREETS.radial[k].a, n = Math.max(1, Math.ceil(Math.abs(r1 - r0) / 5)), pts: [number, number][] = [];
+  for (let i = 1; i <= n; i++) pts.push(polarAt(a, r0 + (r1 - r0) * i / n, out ? SLED_LANE : -SLED_LANE));
+  return pts;
+}
+/** The angle a1 is reached at going one-way round the ring from a0 (never more than a turn below a0). */
+export const ringTo = (a0: number, a1: number) => { while (a1 > a0 + 1e-6) a1 -= Math.PI * 2; while (a1 < a0 - Math.PI * 2 + 1e-6) a1 += Math.PI * 2; return a1; };
+/** Points on the plaza ring, one-way from angle a0 round to a1 (the first point is one step on). */
+export function ringArc(a0: number, a1: number): [number, number][] {
+  const b = ringTo(a0, a1), n = Math.ceil((a0 - b) / .3), pts: [number, number][] = [];
+  for (let i = 1; i <= n; i++) pts.push(polarAt(a0 + (b - a0) * i / n, SLED_RING));
+  return pts;
 }
 
 /** The sleds' parking spots on the landing ring, clear of every building and at least 3.2 apart. */

@@ -18,7 +18,7 @@ import { makeDuel } from './duel.js';
 import { makePort } from './port.js';
 import { makeFolk } from './folk.js';
 import { makeAbduct } from './abduct.js';
-import { pileN, PILE, SETTLE_R, FARM_HX, FARM_Z0, FARM_Z1, ROW0, ROWDZ, HOMEZ, CAN_TOK } from './terrain.js';
+import { pileN, PILE, SETTLE_R, FARM_HX, FARM_Z0, FARM_Z1, ROW0, ROWDZ, HOMEZ, CAN_TOK, heightAt } from './terrain.js';
 
 export function buildDunes(ctx: SceneCtx): SceneApi {
   const { camera, reduced } = ctx;
@@ -33,11 +33,11 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   const fun = (k: string) => { try { return window.CWFun.get(k) !== false; } catch { return true; } };
   const folkN = () => { try { return window.CWFun.get('townsfolk'); } catch { return 24; } };
   const Sky = makeSky(ctx, () => fun('flybys')), Duel = makeDuel(ctx, () => fun('duels')), Port = makePort(ctx, () => fun('port'));
-  const Folk = makeFolk(ctx, folkN), Abd = makeAbduct(ctx, Folk, () => fun('abductions'));
+  const Folk = makeFolk(ctx, folkN, () => H.h.sleds); H.h.setPeople(Folk.walkers); const Abd = makeAbduct(ctx, Folk, () => fun('abductions'));
 
   // "+N more" when there are more projects than farm plots
-  const moreEl = document.createElement('div'); moreEl.className = 'sign more'; moreEl.style.display = 'none';
-  const moreLab = new ctx.CSS2DObject(moreEl); moreLab.position.set(DEPOT.x - SETTLE_R * .75, 4, DEPOT.z - SETTLE_R * .75); ctx.scene.add(moreLab);
+  const moreEl = document.createElement('div'); moreEl.className = 'sign more';
+  const moreLab = new ctx.CSS2DObject(moreEl); moreLab.position.set(DEPOT.x - SETTLE_R * .75, 4, DEPOT.z - SETTLE_R * .75); moreLab.visible = false; ctx.scene.add(moreLab);
 
   let carry: Carry | null = takeCarry(), shownPile = 0, wantPile = 0;
   let signFarm: string | null = null;
@@ -50,8 +50,9 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     let acc = 0, i = 0; const tot = roles.reduce((n, r) => n + r.tokens, 0) || 1;
     for (const r of roles) { acc += r.tokens; const end = Math.round(acc / tot * PILE), c = col(r.color); for (; i < end; i++) W.pile.setColorAt(i, c); }
     if (W.pile.instanceColor) W.pile.instanceColor.needsUpdate = true;
-    W.depBoard.set('DEPOT · ALL FARMS', fmt.tokens(T.tokens), `${costTxt(T.cost, T.costKnown)} · 1 canister = ${fmt.tokens(CAN_TOK)} tokens`);
-    const more = F.hiddenN(); moreEl.style.display = more > 0 ? '' : 'none'; if (more > 0) moreEl.textContent = `+${more} more farm${more === 1 ? '' : 's'} beyond the ridge`;
+    W.depBoard.set('DEPOT · ALL FARMS', fmt.tokens(T.tokens), `${costTxt(T.cost, T.costKnown)} · canister ${fmt.tokens(CAN_TOK)}`);
+    // hidden through the label, not the element: the label renderer sets the element's display itself every frame
+    const more = F.hiddenN(); moreLab.visible = more > 0; if (more > 0) moreEl.textContent = `+${more} more farm${more === 1 ? '' : 's'} beyond the ridge`;
     showSigns(); // a farm made just now gets its sign hidden too
   }
   carryOnLeave(() => { const m: Carry = new Map(); for (const [id, c] of H.h.inTransit()) { let a = m.get(id); if (!a) m.set(id, a = []); a.push('#' + c.getHexString()); } return m; });
@@ -102,12 +103,24 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     duel: () => Duel.force(), abduct: () => Abd.force(),
     flyby: (k?: string) => Sky.launch(k as never),
     folkAt: () => Folk.where(),
+    /** probes: put n canisters on every farm's pad (a busy hour for the sleds) */
+    fill: (n = 12) => { for (const f of F.farms.values()) for (let i = 0; i < n; i++) H.h.emit(f, new THREE.Color('#e0a040'), f.grp.position.clone()); return F.farms.size; },
+    /** what is drawn at a screen pixel (probes): the hit point, geometry and colour, and the scene-level group's world position */
+    hit: (px: number, py: number) => {
+      const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, -(py / innerHeight * 2 - 1)), camera);
+      const h = r.intersectObjects(ctx.scene.children, true).find(i => i.object.visible); if (!h) return null;
+      let top: THREE.Object3D = h.object; while (top.parent && top.parent !== ctx.scene) top = top.parent;
+      const m = (h.object as THREE.Mesh).material as THREE.MeshStandardMaterial, g = (h.object as THREE.Mesh).geometry;
+      return { at: h.point.toArray().map(v => +v.toFixed(2)), geo: g?.type, params: (g as never as { parameters?: unknown })?.parameters, color: m?.color?.getHexString?.(), top: top.position.toArray().map(v => +v.toFixed(2)), kids: top.children.length };
+    },
     homes: () => [...F.farms.values()].map(f => { const v = f.grp.localToWorld(new THREE.Vector3(0, 0, HOMEZ - 3)); return [f.name, v.x, v.z]; }),
     look: (x: number, y: number, z: number, zoom: number) => ctx.flyTo(new THREE.Vector3(x, y, z), { zoom }),
     /** run the scene for sec seconds of sim time in dt steps, at once (probes; the office has the same) */
     step(sec: number, dt = 1 / 30) { for (let n = Math.round(sec / dt); n > 0; n--) frame(dt, probeT += dt); },
-    /** the sleds: [state, unload slot, x, z] */
-    sleds: () => H.h.sleds.map(S => [S.st, S.bay, +S.x.toFixed(1), +S.z.toFixed(1)]),
+    /** the sleds: [state, pad, x, z, height over the ground, speed, s waited] */
+    /** a sled's planned way (probes) */
+    sledPath: (home: number) => H.h.sleds.find(S => S.home === home)?.path.map(p => p.map(v => +v.toFixed(1))),
+    sleds: () => H.h.sleds.map(S => [S.st, S.home, +S.x.toFixed(1), +S.z.toFixed(1), +(S.y - heightAt(S.x, S.z)).toFixed(2), +S.v.toFixed(1), +S.wt.toFixed(1)]),
     yard: YARD, row0: ROW0, rowdz: ROWDZ, homez: HOMEZ,
   };
   return {
