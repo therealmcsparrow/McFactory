@@ -80,7 +80,7 @@ export function makeLayout(OS: OSAtLayout) {
 .sign.ob.nd{box-shadow:0 0 0 2px #3d8bff;color:#d6e6ff}
 .sign.orow{pointer-events:auto}.sign.orow .nd{display:none;font:700 10px var(--font-mono);text-transform:uppercase;color:#8fbcff}
 .sign.orow.ask{box-shadow:0 0 0 2px #3d8bff}.sign.orow.ask .nd{display:inline}.sign.orow.on{box-shadow:0 0 0 2px var(--color-signal)}
-.sign.wh.obank{pointer-events:auto}.sign.more.omore{pointer-events:none}`;
+.sign.more.omore{pointer-events:none}`;
   document.head.appendChild(st);
 
   // ── light and ground ──

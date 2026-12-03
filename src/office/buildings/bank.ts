@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { OSAtBank, OSAtBankStock } from '../state.js';
 import type { Boom } from '../types.js';
 import { YARD } from '../bank-yard.js';
+import { makeBillboard } from '../../common/billboard.js';
 
 export function makeBank(OS: OSAtBank) {
   const { BKX, BKZ, BFW, bx, BFX, BFZ, BBZ, BOX, BIX, MAXTRUCK, BAYN, BAYX, BAYW, bayZ, outZ, inZ, arrow, cy, mesh, merge, VC, M, FONT, drawSign, HIT, ctx } = OS;
@@ -49,13 +50,14 @@ export function makeBank(OS: OSAtBank) {
 }
 
 export function makeBankStock(OS: OSAtBankStock) {
-  const { G, M, STK, stackAt, tp, setM, NEUTRAL, label, BKX, BKZ, DOCKMAX, SLOTS } = OS;
+  const { G, M, STK, stackAt, tp, setM, NEUTRAL, BKX, BKZ, DOCKMAX, SLOTS } = OS;
   const { scene } = OS.ctx;
   const stack = new THREE.InstancedMesh(G.hdd, M.hdd, STK); stack.castShadow = true; stack.frustumCulled = false; stack.count = 0; scene.add(stack);
   for (let i = 0; i < STK; i++) { stackAt(i, tp); setM(stack, i, tp.x, tp.y, tp.z, 0, 1.6, 1.4, 1.6); stack.setColorAt(i, NEUTRAL); }
   const HDDN = DOCKMAX * SLOTS.length + 400; // every dock pile full, plus the drives in the air
   const hdd = new THREE.InstancedMesh(G.hdd, M.hdd, HDDN); hdd.castShadow = true; hdd.frustumCulled = false; hdd.count = 0; hdd.setColorAt(0, NEUTRAL); scene.add(hdd);
   const pkt = new THREE.InstancedMesh(G.pkt, M.pkt, 400); pkt.frustumCulled = false; pkt.count = 0; pkt.setColorAt(0, NEUTRAL); scene.add(pkt);
-  const bankLab = label('sign wh obank', '<small>BANK · ALL PROJECTS</small><b>—</b><small class="u">—</small>', () => ['total', 'total']); bankLab.position.set(BKX, 9.2, BKZ); bankLab.center.set(.5, 1); scene.add(bankLab);
-  return { stack, hdd, HDDN, pkt, bankLab };
+  // the window total on a billboard beside the yard's east gate, turned to the camera (it no longer hangs over the bank as an HTML sign)
+  const bankBoard = makeBillboard(); bankBoard.g.position.set(BKX + 16.5, 0, BKZ + 2); bankBoard.g.rotation.y = Math.PI / 4; scene.add(bankBoard.g); OS.ctx.addPickable(bankBoard.board, { kind: 'total', id: 'total' });
+  return { stack, hdd, HDDN, pkt, bankBoard };
 }

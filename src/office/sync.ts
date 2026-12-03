@@ -7,7 +7,7 @@ import type { OSAtSync } from './state.js';
 import type { Office, OfficeSeat, Want } from './types.js';
 
 export function makeSync(OS: OSAtSync) {
-  const { bldgs, removeBuilding, slotUsed, addBuilding, offCap, buildNet, label, OX0, byAgent, MAXROW, MAXDESK, LINGER, MAXROOM, who, dockPush, roleCol, PKT_TOK, emit, MAXCLOSED, drawSign, people, leave, addPerson, moveTo, modelCol, NEUTRAL, refreshVis, STK, col, stack, bankLab } = OS;
+  const { bldgs, removeBuilding, slotUsed, addBuilding, offCap, buildNet, label, OX0, byAgent, MAXROW, MAXDESK, LINGER, MAXROOM, who, dockPush, roleCol, PKT_TOK, emit, MAXCLOSED, drawSign, people, leave, addPerson, moveTo, modelCol, NEUTRAL, refreshVis, STK, col, stack, bankBoard } = OS;
   const { scene } = OS.ctx;
   // ── sync: snapshot -> buildings, seats, people ──
   const shown = (a: Agent) => a.status === 'running' || a.status === 'waiting' || a.kind === 'main' || a.needsHuman;
@@ -87,7 +87,7 @@ export function makeSync(OS: OSAtSync) {
     // bank: the window total as a stack of drives, coloured by role share
     const T = DS.totals(), roles = DS.byRole(); OS.stackN = T.tokens > 0 ? clamp(Math.round(STK * Math.log10(1 + T.tokens / 1e5) / 4), 1, STK) : 0; if (initial || reduced) OS.stackShown = OS.stackN;
     let acc = 0, i = 0; const tot = roles.reduce((n, r) => n + r.tokens, 0) || 1; for (const r of roles) { acc += r.tokens; const end = Math.round(acc / tot * STK), c = col(r.color); for (; i < end; i++) stack.setColorAt(i, c); } stack.instanceColor!.needsUpdate = true;
-    const be = bankLab.element; be.querySelector('b')!.textContent = fmt.tokens(T.tokens); be.querySelector('.u')!.textContent = costTxt(T.cost, T.costKnown) + ' · ≈ ' + Math.round(T.tokens / PKT_TOK).toLocaleString('en-US') + ' drives';
+    bankBoard.set('BANK · ALL PROJECTS', fmt.tokens(T.tokens), costTxt(T.cost, T.costKnown) + ' · ≈ ' + Math.round(T.tokens / PKT_TOK).toLocaleString('en-US') + ' drives');
   }
   if (window.CWFun) window.CWFun.on(k => { if (k === 'officeMax' && DS.state) sync(DS.state, [], new Map(), false); }); // a new cap: offices come or go at once
   return { sync };

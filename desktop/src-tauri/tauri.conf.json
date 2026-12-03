@@ -38,6 +38,7 @@
       "../../dist/app/view.js": "web/app/view.js",
       "../../dist/chat.css": "web/chat.css",
       "../../dist/chat.js": "web/chat.js",
+      "../../dist/common/billboard.js": "web/common/billboard.js",
       "../../dist/common/dom.js": "web/common/dom.js",
       "../../dist/common/math.js": "web/common/math.js",
       "../../dist/common/text.js": "web/common/text.js",

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part, invisM } from './models.js';
+import { makeBillboard } from '../common/billboard.js';
 import { heightAt, openAt, pileSpot, PILE, SETTLE_R, PATROL_R, WALKER_R, DUEL_SPOTS, DEPOT_XZ, YARD_XZ, LAND_R, PARK, GARRISON, MAST, BUILDINGS, HALL_R, HALL_H, HALL_OPEN, type Bld } from './terrain.js';
 
 const PLASTERS = ['#e8dbc0', '#d6c29d', '#e2cfa8', '#cdb48c'], CLOTH = ['#b8481f', '#2f6d8a', '#d39a2c', '#6d8a3a', '#8a3a6d'];
@@ -141,8 +142,8 @@ export function makeWorld(ctx: SceneCtx) {
   const m4 = new THREE.Matrix4(), white = new THREE.Color('#ffffff');
   for (let i = 0; i < PILE; i++) { const [x, y, z] = pileSpot(i); m4.makeTranslation(YARD.x + x, y + FLOOR, YARD.z + z); pile.setMatrixAt(i, m4); pile.setColorAt(i, white); }
   pile.count = 0; scene.add(pile);
-  const depEl = document.createElement('div'); depEl.className = 'sign wh'; depEl.innerHTML = '<small>DEPOT · ALL FARMS</small><b>—</b><small class="u">—</small>';
-  depEl.addEventListener('click', () => ctx.focus('total', 'total'));
-  const depLab = new ctx.CSS2DObject(depEl); depLab.position.set(DEPOT.x, 7.2, DEPOT.z); scene.add(depLab);
-  return { updateSuns, pile, depEl, ground };
+  // the window total on a billboard to the depot's right as the camera sees it (+x −z), turned to the camera: nothing hangs over the depot
+  const depBoard = makeBillboard(), bd = LAND_R + 9, bxz: [number, number] = [DEPOT_XZ[0] + bd * .72, DEPOT_XZ[1] - bd * .72];
+  depBoard.g.position.set(bxz[0], heightAt(bxz[0], bxz[1]), bxz[1]); depBoard.g.rotation.y = Math.PI / 4; scene.add(depBoard.g); ctx.addPickable(depBoard.board, { kind: 'total', id: 'total' });
+  return { updateSuns, pile, depBoard, ground };
 }

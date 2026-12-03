@@ -40,6 +40,8 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   const moreLab = new ctx.CSS2DObject(moreEl); moreLab.position.set(DEPOT.x - SETTLE_R * .75, 4, DEPOT.z - SETTLE_R * .75); ctx.scene.add(moreLab);
 
   let carry: Carry | null = takeCarry(), shownPile = 0, wantPile = 0;
+  let signFarm: string | null = null;
+  const showSigns = () => { for (const f of F.farms.values()) f.lab.visible = f.id === signFarm; };
   function sync(state: Parameters<SceneApi['sync']>[0], _ev: Parameters<SceneApi['sync']>[1], deltas: Parameters<SceneApi['sync']>[2], initial: boolean) {
     F.sync(state, deltas, initial);
     if (carry) { for (const [id, cols] of carry) { const f = F.farms.get(id); if (f) H.h.restore(f, cols.map(h => new THREE.Color(h))); } carry = null; }
@@ -48,9 +50,9 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     let acc = 0, i = 0; const tot = roles.reduce((n, r) => n + r.tokens, 0) || 1;
     for (const r of roles) { acc += r.tokens; const end = Math.round(acc / tot * PILE), c = col(r.color); for (; i < end; i++) W.pile.setColorAt(i, c); }
     if (W.pile.instanceColor) W.pile.instanceColor.needsUpdate = true;
-    W.depEl.querySelector('b')!.textContent = fmt.tokens(T.tokens);
-    W.depEl.querySelector('.u')!.textContent = `${costTxt(T.cost, T.costKnown)} · 1 canister = ${fmt.tokens(CAN_TOK)} tokens`;
+    W.depBoard.set('DEPOT · ALL FARMS', fmt.tokens(T.tokens), `${costTxt(T.cost, T.costKnown)} · 1 canister = ${fmt.tokens(CAN_TOK)} tokens`);
     const more = F.hiddenN(); moreEl.style.display = more > 0 ? '' : 'none'; if (more > 0) moreEl.textContent = `+${more} more farm${more === 1 ? '' : 's'} beyond the ridge`;
+    showSigns(); // a farm made just now gets its sign hidden too
   }
   carryOnLeave(() => { const m: Carry = new Map(); for (const [id, c] of H.h.inTransit()) { let a = m.get(id); if (!a) m.set(id, a = []); a.push('#' + c.getHexString()); } return m; });
 
@@ -63,7 +65,9 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   }
 
   const fw = (f: { grp: THREE.Group }, x: number, y: number, z: number) => f.grp.localToWorld(new THREE.Vector3(x, y, z));
+  // a farm's sign shows only while that farm (or one of its rows or towers) is the focus: from the overview no sign hides the farms
   function focusOf(kind: PickKind, id: string) {
+    signFarm = kind === 'project' ? id : kind === 'task' ? F.rowIdx.get(id)?.F.id ?? null : kind === 'agent' ? F.towers.get(id)?.F.id ?? null : null; showSigns();
     if (kind === 'project') { const f = F.farms.get(id); if (!f) return null; return { target: fw(f, 0, 0, (FARM_Z0 + FARM_Z1) / 2), zoom: 1.1 }; }
     if (kind === 'task') { const R = F.rowIdx.get(id); if (!R) return null; return { target: fw(R.F, 0, 0, R.z), zoom: 2.2 }; }
     if (kind === 'agent') { const T = F.towers.get(id); if (!T) return null; return { target: fw(T.F, T.x, 1, T.z), zoom: 3.5 }; }
@@ -102,7 +106,7 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     yard: YARD, row0: ROW0, rowdz: ROWDZ, homez: HOMEZ,
   };
   return {
-    sync, frame, focusOf, anchorOf, home, layoutLabels() { }, driveRobot: () => false,
+    sync, frame, focusOf, anchorOf, home, layoutLabels() { }, unfocus() { signFarm = null; showSigns(); }, driveRobot: () => false,
     onFloor: (id: string) => F.farms.has(id),
     lineSlots: (id: string) => { const R = F.rowIdx.get(id); return R ? new Set(R.slots) : null; },
   };
