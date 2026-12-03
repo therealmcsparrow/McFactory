@@ -178,6 +178,23 @@ test('duels: on the open sand between the town and the inner farms, clear of the
   }
 });
 
+test('sleds waiting for a farm pad hold on the pad\'s own side, out of the way of a loaded sled leaving it for town', async () => {
+  const T = await load();
+  for (const s of T.SLOTS.slice(0, 6)) { // the inner farms, each at the end of an avenue
+    const a = Math.atan2(s.z, s.x), lat = ([x, z]) => -x * Math.sin(a) + z * Math.cos(a);
+    const [lx, lz] = T.farmToWorld(s, T.LOAD[0], T.LOAD[1]), inMouth = T.polarAt(a, T.SLED_MOUTH, -T.SLED_LANE);
+    // the way a loaded sled leaves: from the pad to the in lane at the avenue's mouth
+    const segD = (px, pz) => { const dx = inMouth[0] - lx, dz = inMouth[1] - lz, t = Math.max(0, Math.min(1, ((px - lx) * dx + (pz - lz) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - lx - t * dx, pz - lz - t * dz); };
+    for (let k = 0; k < 4; k++) {
+      const h = T.holdSpot(s, k), at = `farm ${s.x.toFixed(0)},${s.z.toFixed(0)} hold ${k} at ${h[0].toFixed(1)},${h[1].toFixed(1)}`;
+      assert.ok(lat(h) > lat([lx, lz]), `${at}: not on the pad's side of the avenue`);
+      assert.ok(segD(h[0], h[1]) > 3, `${at}: in the way of a sled leaving the pad`);
+      assert.ok(Math.hypot(h[0], h[1]) > T.SETTLE_R + 2, `${at}: in town`);
+      for (const o of T.farmObs(s)) assert.ok(!T.inside(o, h[0], h[1], .7), `${at}: on the farm`);
+    }
+  }
+});
+
 test('sled lanes: a lane each way on every avenue, a one-way plaza ring, all clear of the buildings and pavements', async () => {
   const T = await load();
   // a sled is 1.1 wide: its middle keeps .55 from everything sleds keep clear of (and from the parking pads and the mast)

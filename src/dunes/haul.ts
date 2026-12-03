@@ -9,7 +9,7 @@ import { clamp, damp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
 import type { Can, Farm, Sled } from './types.js';
 import { G, sled } from './models.js';
-import { heightAt, padSpot, pileSpot, pileN, PADCAP, PADZ, LOAD, HALL_R, PARK, ROAD_OBS, SLOTS, farmObs, DUEL_SPOTS, MAST, makeNav, type Obs,
+import { heightAt, padSpot, pileSpot, pileN, PADCAP, PADZ, LOAD, holdSpot, HALL_R, PARK, ROAD_OBS, SLOTS, farmObs, DUEL_SPOTS, MAST, makeNav, type Obs,
   SETTLE_R, TOWN_STREETS, SLED_RING, SLED_INNER, SLED_MOUTH, SLED_LANE, SLED_DA, polarAt, ringArc, ringTo } from './terrain.js';
 import { YARD, DEPOT, FLOOR, parkSpot } from './world.js';
 
@@ -58,8 +58,12 @@ function plan(ax: number, az: number, tx: number, tz: number): [number, number][
     const tA = Math.atan2(tz, tx), k = best(i => dist(mouth(i), ax, az) + arcLen(AV[i] - SLED_DA, tA)), [mx, mz] = mouth(k);
     ring = AV[k] - SLED_DA; P.push(...laneRoute(ax, az, [...NAV().route(ax, az, mx, mz), ...mid(k, SLED_MOUTH, SLED_INNER), polarAt(ring, SLED_RING)]));
   } else if (rA > SLED_INNER) { // on an avenue (in town): on out along it when the goal is out that way, else in to the ring
-    const k = nearestAv(ax, az), [mx, mz] = mouth(k);
-    if (rT > R0 && nearestAv(tx, tz) === k) return laneRoute(ax, az, [...mid(k, rA, SLED_MOUTH), ...NAV().route(mx, mz, tx, tz)]);
+    // which lane it is in (+ the out lane): a sled never turns round across the street. One in the out lane that must go back in
+    // drives on out and turns on the sand past the mouth; one in the in lane whose goal lies out this avenue goes on in, round the ring
+    const k = nearestAv(ax, az), [mx, mz] = mouth(k), off = -ax * Math.sin(AV[k]) + az * Math.cos(AV[k]);
+    const outWay = rT > R0 && nearestAv(tx, tz) === k;
+    if (outWay && off > -.3) return laneRoute(ax, az, [...mid(k, rA, SLED_MOUTH), ...NAV().route(mx, mz, tx, tz)]);
+    if (!outWay && off > .3) { const T = polarAt(AV[k], R0 + 2.5); return [...laneRoute(ax, az, [...mid(k, rA, SLED_MOUTH), T]), ...plan(T[0], T[1], tx, tz)]; }
     ring = AV[k] - SLED_DA; P.push(...laneRoute(ax, az, [...mid(k, rA, SLED_INNER), polarAt(ring, SLED_RING)]));
   } else { ring = Math.atan2(az, ax); P.push(polarAt(ring, SLED_RING)); }
   if (rT > R0) { // out: round the ring (one way) to the avenue that makes the way shortest, out along it, over the sand
@@ -98,7 +102,7 @@ export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => n
   // up to MAXPER: one loads while the other waits on the sand beside the pad (holdAt); more would queue into a knot at the town edge
   const MAXPER = 2, want = (F: Farm) => Math.min(MAXPER, Math.max(1, Math.ceil(F.q.length / LOADN) + Math.floor((F.rate || 0) * 20 / LOADN)));
   let rateT = 0;
-  const holdAt = (F: Farm, k: number) => F.grp.localToWorld(tgt.set(LOAD[0] + (k % 2 ? -5.8 : 5.8), 0, LOAD[1] - Math.floor(k / 2) * 3.2));
+  const holdAt = (F: Farm, k: number) => { const [x, z] = holdSpot(F.S, k); return tgt.set(x, 0, z); };
   /** Carried over from the last view: canisters waiting on this farm's pad. */
   function restore(F: Farm, cols: THREE.Color[]) { for (const c of cols) if (F.q.length < PADCAP) F.q.push({ c, from: null, t: 1 }); }
 
@@ -116,6 +120,26 @@ export function makeHaul(ctx: SceneCtx, farms: Map<string, Farm>, total: () => n
     for (const q of people()) {
       if (q.held) continue; const rx = q.x - S.x, rz = q.z - S.z, lon = rx * hx + rz * hz;
       if ((lon > 0 && lon < 3.2 && Math.abs(-rx * hz + rz * hx) < 1.05) || (lon > -.4 && rx * rx + rz * rz < 1.9)) { if (S.wt > 1.5 && q.wait > 0) q.wait = Math.min(q.wait, .01); return { x: q.x, z: q.z, id: 0, still: q.wait > 0 }; }
+    }
+    // the plaza ring has right of way: a sled about to join it (from its pad, or off an avenue) waits where it is, off the ring,
+    // while a sled comes round toward its joining point (the ring runs one way, toward a smaller angle)
+    const rS = Math.hypot(S.x, S.z), J = S.path[0];
+    if (J && Math.abs(rS - SLED_RING) > .6 && Math.abs(Math.hypot(J[0], J[1]) - SLED_RING) < .3 && Math.hypot(J[0] - S.x, J[1] - S.z) < 4) {
+      const aJ = Math.atan2(J[1], J[0]);
+      for (const O of sleds) {
+        if (O === S || !moving(O) || (O.v < .05 && O.wt > 1) || Math.abs(Math.hypot(O.x, O.z) - SLED_RING) > .6) continue;
+        let da = Math.atan2(O.z, O.x) - aJ; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+        if (da > -1.3 / SLED_RING && da < 5 / SLED_RING) return { x: O.x, z: O.z, id: O.id, still: false };
+      }
+      // two about to join it at the same spot: one off an avenue (outside the ring) goes before one leaving its pad (inside);
+      // two from the same side: the older first
+      for (const O of sleds) {
+        const K = O.path[0]; if (O === S || !moving(O) || !K || (O.v < .05 && O.wt > 1)) continue;
+        const rO = Math.hypot(O.x, O.z);
+        if (Math.abs(rO - SLED_RING) < .6 || Math.abs(Math.hypot(K[0], K[1]) - SLED_RING) > .3 || Math.hypot(K[0] - J[0], K[1] - J[1]) > 4 || Math.hypot(K[0] - O.x, K[1] - O.z) > 4) continue;
+        const oFirst = (rO > SLED_RING) !== (rS > SLED_RING) ? rO > SLED_RING : O.id < S.id;
+        if (oFirst) return { x: O.x, z: O.z, id: O.id, still: false };
+      }
     }
     for (const O of sleds) {
       if (O === S || !moving(O) || !ahead(S, O, hx, hz)) continue;

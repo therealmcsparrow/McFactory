@@ -214,6 +214,9 @@ export function segHits(o: Obs, ax: number, az: number, bx: number, bz: number, 
 export const FIELD_ZC = ROW0 + (MAXROW - 1) * ROWDZ / 2, FIELD_HX = (CAP * TOWDX + 1.4) / 2, FIELD_HZ = (MAXROW * ROWDZ + .6) / 2;
 /** Where a sled hovers to load, beside the pad; where farmhands go in and out; the lane outside the field. */
 export const LOAD: [number, number] = [-3.3, PADZ - .4], DOOR_Z = HOMEZ - 4.9, LANE_X = 10.3;
+/** Where the k-th sled waiting for a farm's pad holds (world): on the pad's own side (farm-local -x, the side of the avenue's
+ * out lane), in a line from beside the pad away from town; never where a loaded sled pulls away from the pad for town. */
+export const holdSpot = (s: Slot, k: number): [number, number] => farmToWorld(s, LOAD[0] - 5.8, LOAD[1] + k * 3.2);
 export function farmObs(s: Slot): Obs[] {
   const [hx, hz] = farmToWorld(s, 0, HOMEZ), [fx, fz] = farmToWorld(s, 0, FIELD_ZC), [px, pz] = farmToWorld(s, -1.6, PADZ - .3);
   return [{ x: hx, z: hz, r: 4.8 }, { x: fx, z: fz, ux: s.px, uz: s.pz, hx: FIELD_HX, hz: FIELD_HZ }, { x: px, z: pz, ux: s.px, uz: s.pz, hx: 2.9, hz: 1.5 }];
