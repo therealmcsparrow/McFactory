@@ -5,7 +5,7 @@ import { clamp, damp } from '../../common/math.js';
 import type { OSAtArmouredCars, OSAtDispatch } from '../state.js';
 import { WHEEL, type Parts } from './parts.js';
 import type { P2 } from '../../common/types.js';
-import type { ArmouredCar, Office } from '../types.js';
+import type { ArmouredCar, Office, OfficeLeg } from '../types.js';
 import { YARD, toStar, starToOut, starToBay, bayRevE, starToGarage } from '../bank-yard.js';
 
 /** a path made of pieces that share their end points: each piece's first point is dropped when it repeats the last one */
@@ -40,8 +40,19 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
     if (spare && spare(T)) return;
     const b = freeBay(T.hb ?? -1); T.st = 'loop';
     if (b < 0) { T.legs.push(mkLeg(starToGarage(), { v: 5, fout: true, end: () => garage(T) })); return; }
-    T.bay = T.hb = b; T.legs.push(mkLeg(starToBay(b), { v: TVE }), mkLeg(bayRevE(b), { rev: true, v: 2, end: () => { T.rot = 0; T.st = 'idle'; T.rvg = 0; T.mv = false; } })); }
-  function garage(T: ArmouredCar) { deliver(T); T.st = 'gar'; T.bay = -1; T.F = null; T.load.length = 0; T.legs.length = 0; T.leg = null; T.ret = false; T.q = false; T.cl = false; T.rvg = 0; T.mv = false;
+    T.bay = T.hb = b; toBay(T, b); }
+  // from ★ down the west side, left into the row's in lane (eastbound) to the stop just east of bay b, and reverse in. From 4.2 m short of the bay its
+  // bay area is taken (rvg); on the way it waits west of a bay area another car has claimed (busybay), so a car for a bay further east goes first
+  function toBay(T: ArmouredCar, b: number) {
+    const x = BAYX(b), z = inZ(b), stopX = x + YARD.BAYRE, j0 = rowOf(b) * BAYN, L = mkLeg(starToBay(b), { v: TVE });
+    on(L, BOX, z - TR - 3, () => !cornerBusy(T, rowOf(b)), null, null, true, 'turnin'); zip(T, L, rowOf(b));
+    on(L, x - 4.2, z, null, () => { T.rvg = T.rvg || OS.simT; });
+    if (b % BAYN === BAYN - 1) on(L, stopX - 3, z, () => { if (!bayFree(T, true) || eastBusy(T, z)) return false; T.rvg = T.rvg || OS.simT; T.mv = true; return true; }, null, 1.2, false, 'bay7').fx = true;
+    for (let j = j0; j < Math.min(MAXTRUCK, j0 + BAYN); j++) { const ex = BAYX(j) - 3.4; if (j === b || BAYX(j) - 1.6 > stopX + 2.2 || ex < BOX + TR + 1) continue; on(L, ex, z, () => !busyBay(T, j), null, null, true, 'busybay'); }
+    const rv = mkLeg(bayRevE(b), { rev: true, v: 2, end: () => { T.rot = 0; T.st = 'idle'; T.rvg = 0; T.mv = false; } });
+    rv.ev.push({ s: 0, fx: true, tag: 'rev', wait: () => { if (!T.mv && !bayFree(T, true)) return false; T.mv = true; return true; } });
+    T.legs.push(L, rv); }
+  function garage(T: ArmouredCar) { deliver(T); T.jz = undefined; T.st = 'gar'; T.bay = -1; T.F = null; T.load.length = 0; T.legs.length = 0; T.leg = null; T.ret = false; T.q = false; T.cl = false; T.rvg = 0; T.mv = false;
     const i = vehs.indexOf(T); if (i >= 0) vehs.splice(i, 1); drop(apron, T); for (const F of bldgs.values()) { drop(F.lock, T); if (F.truck === T) F.truck = null; } }
   function outOf(T: ArmouredCar, bay: number) { Object.assign(T, { bay, hb: bay, x: BAYX(bay), z: bayZ(bay), rot: 0, k: 0, v: 0, st: 'idle', ghost: false, parked: true, tmr: 0, flying: 0 }); T.g.scale.setScalar(.001); scene.add(T.g); vehs.push(T); return T; }
   // the lay-by on the west side of the building (layout.ts: the service drive) holds two armoured cars nose to tail, facing south: slot 0 at the
@@ -66,12 +77,20 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
   const TVE = 9 * 1.3; // top speed of an empty armoured car on the street (a loaded one, like every other vehicle: 9)
   const bayIn = (T: ArmouredCar, z: number): P2[] => { const b = BAYX(T.bay); return [[b - BAYR, z], ...arc(b - BAYR, z - BAYR, BAYR, Math.PI / 2, 0), [b, bayZ(T.bay)]]; };
   const TR = 2.5; // the turn from a row's lanes onto the side lanes (row 1 only: row 0's lanes meet the in and out roads)
-  // where the west side meets row 0's out lane (the corner by the out road) one car goes at a time: a row 0 car waits 4.8 m short of it (or in its bay)
-  // while a row 1 car comes down the west side close by; a row 1 car waits up the west side while a row 0 car is in the corner
-  const sideBusy = (T: ArmouredCar) => trucks.some(O => O !== T && !O.ghost && O.st === 'out' && rowOf(O.bay) === 1 && O.x < BOX + 1.2 && O.z > SIDEZ - .5 && O.z < AZ + .5);
-  const cornerBusy = (T: ArmouredCar) => trucks.some(O => O !== T && !O.ghost && O.st === 'out' && rowOf(O.bay) === 0 && O.x > BOX - 1.5 && O.x < BOX + 4.4 && O.z > AZ - 1.2 && O.z < AZ + 2.5);
-  const SIDEZ = outZ(BAYN) + TR + 1; // where a row 1 car waits on the west side
-  function sendHome(T: ArmouredCar) { deliver(T); const b = freeBay(T.hb ?? -1); if (b < 0) { garage(T); return; } T.bay = T.hb = b; T.ret = false; T.q = false; T.cl = false; T.inb = false; T.rvg = 0; T.mv = false; T.legs.length = 0; T.leg = null; T.x = BAYX(T.bay); T.z = bayZ(T.bay); T.rot = 0; T.k = 0; T.st = T.load.length ? 'unload' : 'idle'; T.tmr = .6; if (T.F && T.F.truck === T) T.F.truck = null; if (T.st === 'idle') T.F = null; drop(apron, T); for (const F of bldgs.values()) drop(F.lock, T); }
+  // the west side (one-way, south) carries the cars from ★ and the cars out of the rows. A car leaving a row waits 4.8 m short of the west side (or in
+  // its bay) while another car moves south down it between 9 m north of where it joins (jz) and 1 m past. Only moving cars count: one standing at its
+  // own stop line holds nobody up, so two waiting cars never wait for each other. Cars already on the west side never wait for the rows (pass1)
+  const sideBusy = (T: ArmouredCar, jz: number) => trucks.some(O => O !== T && !O.ghost && O.st !== 'gar' && O.v > .05 && Math.abs(O.x - BOX) < 1.2 && O.z > jz - 9 && O.z < jz + 1);
+  // a joining car notes where and since when it waits (jz, jw). Zipper: a car coming down the west side gives way 10 m short of a join to a car that has
+  // waited there more than 3 s, so a steady stream from ★ does not starve the rows (the joining car counts only moving cars, so it then goes)
+  const joinOK = (T: ArmouredCar, jz: number) => { if (sideBusy(T, jz)) { if (T.jz !== jz) { T.jz = jz; T.jw = OS.simT; } return false; } T.jz = undefined; return true; };
+  const ROWS = Math.ceil(MAXTRUCK / BAYN), joinZ = (r: number) => r ? AZ - r * BAYD + TR : AZ; // where row r's cars join the west side
+  const zip = (T: ArmouredCar, L: OfficeLeg, r0: number, r1 = ROWS, z0 = -1e9) => { for (let r = r0; r < r1; r++) { const jz = joinZ(r); on(L, BOX, Math.max(jz - 10, z0), () => !trucks.some(O => O !== T && O.st === 'out' && O.jz === jz && OS.simT - (O.jw || 0) > 3), null, null, true, 'zip'); } };
+  // a car out of row r turning from its out lane onto the west side (its corner box); a car from ★ for row r waits 3 m short of its turn into the in lane meanwhile (turnin)
+  const cornerBusy = (T: ArmouredCar, r: number) => { const z = AZ - r * BAYD; return trucks.some(O => O !== T && !O.ghost && O.st === 'out' && rowOf(O.bay) === r && O.x > BOX - 1.5 && O.x < BOX + 4.4 && O.z > z - 1.2 && O.z < z + 2.5); };
+  // the east end bays (7, 15): standing at its stop the car's nose reaches the east side, so it waits 3 m short until the east side beside it is clear
+  const eastBusy = (T: ArmouredCar, z: number) => vehs.some(O => O !== T && !O.ghost && !O.parked && O.x > BIX - 2 && Math.abs(O.z - z) < 3);
+  function sendHome(T: ArmouredCar) { deliver(T); T.jz = undefined; const b = freeBay(T.hb ?? -1); if (b < 0) { garage(T); return; } T.bay = T.hb = b; T.ret = false; T.q = false; T.cl = false; T.inb = false; T.rvg = 0; T.mv = false; T.legs.length = 0; T.leg = null; T.x = BAYX(T.bay); T.z = bayZ(T.bay); T.rot = 0; T.k = 0; T.st = T.load.length ? 'unload' : 'idle'; T.tmr = .6; if (T.F && T.F.truck === T) T.F.truck = null; if (T.st === 'idle') T.F = null; drop(apron, T); for (const F of bldgs.values()) drop(F.lock, T); }
   // left turns (roads.ts truckNet): it waits for a real gap (traffic.ts leftOut, leftIn)
   function goOut(T: ArmouredCar, F: Office) { // out of the bay (or from the unload stop ★) with a right turn (or a left one, waiting for a gap), over the streets to the office dock
     const r = route('bank:out', F.id + ':in', 'truck'); if (!r) return false;
@@ -79,10 +98,11 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
     const head: P2[] = star ? starToOut() : [...bayIn(T, az).reverse(), ...(rowOf(bay) ? arc(BOX + TR, az + TR, TR, -Math.PI / 2, -Math.PI, 6) : [])];
     const L = mkLeg(join(head, r, drive(T, F)), { v: T.load.length ? 9 : TVE, end: () => { T.st = 'load'; T.tmr = .5; T.inb = false; } }); // round the back of the building to its slot of the lay-by, so the forecourt stays free
     if (!star) {
-      L.ev.push({ s: 0, fx: true, tag: 'bayout', wait: () => { if (!bayFree(T, false) || (!rowOf(bay) && b - BAYR <= BOX + 4.8 && sideBusy(T))) return false; T.rvg = OS.simT; T.mv = true; return true; } }); on(L, b - BAYR - 3.5, az, null, () => { T.rvg = 0; T.mv = false; }); // pulls out when its bay area is clear; others wait while it does
+      const jz = joinZ(rowOf(bay)); // where it joins the west side
+      L.ev.push({ s: 0, fx: true, tag: 'bayout', wait: () => { if (queued(T) || !bayFree(T, false) || (b - BAYR <= BOX + 4.8 && !joinOK(T, jz))) { T.bw = T.bw || OS.simT; return false; } T.bw = 0; T.rvg = OS.simT; T.mv = true; return true; } }); on(L, b - BAYR - 1, az, null, () => { T.rvg = 0; T.mv = false; }); // (out of its bay and on the out lane: from here the zone rule sees it. Later, and a car stopped in the exit queue would hold its neighbours' bays shut) // pulls out when its bay area is clear; others wait while it does
       for (let j = rowOf(bay) * BAYN; j <= bay - 3; j++) on(L, BAYX(j) + 3.2, az, () => !moving(T, j), null, null, true, 'outlane'); // on the out lane: waits east of a bay a car is reversing into right now
-      if (rowOf(bay)) on(L, BOX, SIDEZ, () => !cornerBusy(T), null, null, true, 'westside'); else if (b - BAYR > BOX + 4.8) on(L, BOX + 4.8, AZ, () => !sideBusy(T), null, null, true, 'corner'); // (clear of the west side; from the bay by the out road it waits in its bay, see bayout)
-      on(L, BOX, STZ - 1, null, () => { T.bay = -1; }); } // out of the yard: its bay is free for another car (T.hb remembers it). Not sooner: the corner and west-side rules (sideBusy, cornerBusy) see a car by its bay's row
+      if (b - BAYR > BOX + 4.8) on(L, BOX + 4.8, az, () => joinOK(T, jz), null, null, true, rowOf(bay) ? 'westside' : 'corner'); zip(T, L, 0, rowOf(bay), jz + .8); // (clear of the west side; from the bay next to it it waits in its bay, see bayout)
+      on(L, BOX, STZ - 1, null, () => { T.bay = -1; }); } else zip(T, L, 0); // out of the yard: its bay is free for another car (T.hb remembers it). Not sooner: the corner and west-side rules (sideBusy, cornerBusy) see a car by its bay's row
     leftOut(L, BOX, STZ, T, r); leftIn(L, T, r);
     T.cl = false; on(L, F.ox + SLIPX, F.oz + SVZ + 2.4, () => onDrive(T, F) < DRQ, null, null, true, 'drivefull'); // waits on the in road only while the back of the drive is full
     on(L, F.ox + SLIPX, F.oz + SVZ + 2.4, () => !vehs.some(O => O.F === F && (O as { cm?: boolean }).cm) && !lotBusy(F), null, null, true, 'side');
@@ -94,14 +114,18 @@ export function makeArmouredCars(OS: OSAtArmouredCars) {
   }
   // bank: two lanes. Cars coming back queue on the in lane by the fence and reverse from it into their bay; cars leaving pull out onto the out
   // lane by the bays. A car reverses or pulls out only while no other car uses that bay area (first come, first served within two bays of the same row). On the
-  // in lane a car waits east of a bay area that another car has claimed; on the out lane only while a car is moving in it. A moving car never waits.
-  const zoneOf = (j: number) => [BAYX(j) - BAYR - 2.5, BAYX(j) + 1.6];
+  // in lane (eastbound) a car waits west of a bay area that another car has claimed; on the out lane only while a car is moving in it. A moving car never waits.
+  const zoneOf = (j: number, rev = false) => rev ? [BAYX(j) - 1.6, BAYX(j) + YARD.BAYRE + 2.5] : [BAYX(j) - BAYR - 2.5, BAYX(j) + 1.6]; // reversing in from the east; pulling out to the west
   const busyBay = (T: ArmouredCar, j: number) => trucks.some(t => t !== T && t.bay === j && t.rvg && (t.mv || !T.rvg || t.rvg < T.rvg));
   const moving = (T: ArmouredCar, j: number) => trucks.some(t => t !== T && t.bay === j && t.mv);
-  const bayFree = (T: ArmouredCar, rev: boolean) => { const b = BAYX(T.bay), [x0, x1] = zoneOf(T.bay), row = rowOf(T.bay), BZ = inZ(T.bay), AZ = outZ(T.bay), BAYZ = bayZ(T.bay);
+  // a car stays in its bay while one in a bay west of it in its row has waited longer, and 2 s at least, to pull out: else the out lane, the queue for the exit, fills from the east and the bays by the west end never get out.
+  // (It waits only on cars west of it, and a car in its bay is in nobody's way: no cycle. First come first out: a bay by the west end that fills again does not hold the row)
+  const queued = (T: ArmouredCar) => trucks.some(t => t !== T && t.st === 'out' && rowOf(t.bay) === rowOf(T.bay) && t.bay < T.bay && !!t.bw && OS.simT - t.bw > 2 && t.bw < (T.bw || OS.simT));
+  const bayFree = (T: ArmouredCar, rev: boolean) => { const b = BAYX(T.bay), [x0, x1] = zoneOf(T.bay, rev), row = rowOf(T.bay), BZ = inZ(T.bay), AZ = outZ(T.bay), BAYZ = bayZ(T.bay);
     if (trucks.some(t => t !== T && t.rvg && rowOf(t.bay) === row && Math.abs(t.bay - T.bay) <= 2 && (!T.rvg || t.rvg < T.rvg))) return false;
-    if (rev && b - BAYR - BOX < 4 && vehs.some(O => O !== T && !O.ghost && O.kind === 'truck' && O.st === 'out' && O.z > (row ? AZ + 1.1 : AZ - 2.5) && O.z < (row ? BZ + 2.5 : STZ) && O.x > BOX - 5 && O.x < b - BAYR)) return false; // the bay by the out road: nobody on the out road beside its stop either
-    return !vehs.some(O => O !== T && !O.ghost && !O.parked && O.k > .05 && !(O.kind === 'truck' && !O.mv && O.z < BAYZ + .3) && (O.z < AZ + 1.1 ? O.z > BAYZ - 1.5 && O.x > x0 - 1 && O.x < Math.min(x1 + 4.5, BIX - 1.2) : rev && O.z < BZ + 1.2 && O.x > b - 1.6 && O.x < b + 3)); };
+    // (pulling out west, a car standing on the out lane east of the bay is no obstacle: only one driving at it is)
+    const hit = (O: typeof vehs[number]) => O !== T && !O.ghost && !O.parked && O.k > .05 && !(O.kind === 'truck' && !O.mv && O.z < BAYZ + .3) && (O.z < AZ + 1.1 ? O.z > BAYZ - 1.5 && O.x > x0 - 1 && O.x < Math.min(x1 + 4.5, BIX - 1.2) && (rev || O.x < x1 || O.kind !== 'truck' || (O as ArmouredCar).v > .05) : rev && O.z < BZ + 1.2 && O.x > b - 3 && O.x < b + 1.6);
+    return !vehs.some(hit); };
   // the drives it brings go onto the bank stack at once (a car that goes into the garage with a load)
   function deliver(T: ArmouredCar) { while (T.load.length) { const c = T.load.pop()!; h0.set(T.x, 1.1, T.z); stackAt(clamp(Math.round(OS.stackShown), 0, STK - 1), h1); hop(h0, h1, c, null, .8); } }
   const tripDone = (T: ArmouredCar) => { if (T.F && T.t0 != null) { const d = T.F.dock; d.trip = d.trip ? d.trip * .7 + (OS.simT - T.t0) * .3 : OS.simT - T.t0; } }; // (the round trip, for dispatch)

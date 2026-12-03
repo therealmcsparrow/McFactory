@@ -132,6 +132,8 @@ export interface ArmouredCar extends Vehicle {
   /** q: sent ahead for a lay-by slot another car still holds (it waits on the in road until the slot is free); t0: when it set off */
   q?: boolean; t0?: number; /** cl: it has claimed its lay-by slot (at the in road, first come first served) */ cl?: boolean;
   /** held: seconds it has stood still on a run or on the loop (probe: __office.maxHeld) */ held?: number;
+  /** jz, jw: the west-side join it waits at for a gap, and since when (the cars on the west side give way to it after 3 s) */ jz?: number; jw?: number;
+  /** bw: since when it waits in its bay to pull out (the cars on the out lane east of it hold back after 2 s) */ bw?: number;
 }
 export interface PatrolCar extends Vehicle { kind: 'police'; unit: true; U: PoliceUnit }
 export interface SwatVan extends Vehicle { kind: 'swat'; unit: true; U: PoliceUnit }
