@@ -124,13 +124,16 @@ export type SportsCarState = 'parked' | 'wait' | 'in' | 'out';
 /** An agent's own vehicle (vehicles/sports-car.ts): a sports car, SUV, hatchback, pickup or motorcycle. pz: its z in the spot
  *  (a long one parks with its nose at the kerb), vr: its colour variant. */
 export interface SportsCar extends Vehicle { kind: AgentRide; F: Office; spot: number; sx: number; pz: number; vr: number; P: Person | null; st: SportsCarState; end?: boolean; cm?: boolean; gi?: string } // gi: the in road it waits for (its spawn queue)
-export type TruckState = 'idle' | 'out' | 'load' | 'back' | 'unload' | 'gar'; // gar: in the bank's garage, no bay (armoured-car.ts)
+export type TruckState = 'idle' | 'out' | 'load' | 'back' | 'unload' | 'loop' | 'gar'; // gar: in the bank's garage, no bay; loop: empty, past the unload stop behind the bank, on its way to a bay or the garage (armoured-car.ts)
 /** Armoured car (kind 'truck'). rvg: when it claimed its bay area (0: not), mv: moving in it now; staged: robbery scenery. */
 export interface ArmouredCar extends Vehicle {
   kind: 'truck'; bay: number; /** hb: the bay it last had */ hb?: number; gd: THREE.Mesh; st: TruckState; load: THREE.Color[]; F: Office | null;
   want: number; tmr: number; gdk: number; flying: number; slot: number; ret: boolean; rvg: number; mv: boolean; hold: number; staged?: boolean;
   /** q: sent ahead for a lay-by slot another car still holds (it waits on the in road until the slot is free); t0: when it set off */
   q?: boolean; t0?: number; /** cl: it has claimed its lay-by slot (at the in road, first come first served) */ cl?: boolean;
+  /** held: seconds it has stood still on a run or on the loop (probe: __office.maxHeld) */ held?: number;
+  /** jz, jw: the west-side join it waits at for a gap, and since when (the cars on the west side give way to it after 3 s) */ jz?: number; jw?: number;
+  /** bw: since when it waits in its bay to pull out (the cars on the out lane east of it hold back after 2 s) */ bw?: number;
 }
 export interface PatrolCar extends Vehicle { kind: 'police'; unit: true; U: PoliceUnit }
 export interface SwatVan extends Vehicle { kind: 'swat'; unit: true; U: PoliceUnit }

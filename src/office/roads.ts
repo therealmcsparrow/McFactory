@@ -7,6 +7,7 @@ import { HOME_SITE, HOME_LOT, HOME_BOX } from './buildings/apartments.js';
 import { SANDBOX, BENCH, loop, swingFrameGeometry, swingSeatGeometry, swingPoses, slideGeometry, slidePoses, sandboxGeometry, seesawBaseGeometry, seesawBeamGeometry, seesawPoses, climberGeometry, benchGeometry } from './park-preview.js';
 import type { KidSpec, Pose } from './kids.js';
 import type { WalkLines, Zebra } from './walknet.js';
+import { YARD } from './bank-yard.js';
 
 /** A target for a left turn across the street: a roundabout entry (id) or a lane sample (b, e, i). */
 type TurnTarget = { id?: string; x: number; z: number; h: number; b?: number; e?: NetEdge; i?: number };
@@ -245,8 +246,9 @@ export function makeRoads(OS: OSAtRoads) {
       for (const k of arms) { const f = k * Math.PI / 2, cu = Math.cos(f), su = Math.sin(f);
         for (const l of [0, 1]) { node(lid(id + ':i' + k, l), x + AL * cu + LN[l] * su, z + AL * su - LN[l] * cu); node(lid(id + ':o' + k, l), x + AL * cu - LN[l] * su, z + AL * su + LN[l] * cu); } }
       const n = arms.length;
-      if (!(ring || ok || n === 1 || (n === 4 && hsh(x, z, 2) >= .5))) {
-        const lit = n === 4 || (n === 3 && hsh(x, z, 1) < .35);
+      const nb = x > YARD.BFW - 16 && x < YARD.BFX + 16 && z > YARD.BBZ - 16 && z < YARD.BFZ + 16; // by the bank: no lights (a crossing of four roads is a roundabout there)
+      if (!(ring || ok || n === 1 || (n === 4 && (nb || hsh(x, z, 2) >= .5)))) {
+        const lit = !nb && (n === 4 || (n === 3 && hsh(x, z, 1) < .35));
         const tr = (a: number, b: number, li: number, lo: number, t: Turn, extra = 0) => { const E = N.get(lid(id + ':i' + a, li))!, X = N.get(lid(id + ':o' + b, lo))!, fa = a * Math.PI / 2, fb = b * Math.PI / 2, d = Math.hypot(X.x - E.x, X.z - E.z);
           const P: P2[] = t === 'S' ? [[E.x, E.z], [X.x, X.z]] : bez([E.x, E.z], Math.atan2(-Math.cos(fa), -Math.sin(fa)), [X.x, X.z], Math.atan2(Math.cos(fb), Math.sin(fb)), t === 'U' ? AL * .9 : d * .39);
           const e = edge(lid(id + ':i' + a, li), lid(id + ':o' + b, lo), P, { ln: lo, t, j: true }); e.c += extra; };
@@ -477,5 +479,5 @@ export function makeRoads(OS: OSAtRoads) {
         add(best.u, { to: v, pts: pre, len: plen(pre) }); add(v, { to: id, pts: P, len: plen(P), c: plen(P) * .25, sc: 'tin' }); } }
     TKN = { key: OS.net.key, E }; return E; }
   const arc = (cx: number, cz: number, r: number, a0: number, a1: number, n = 10) => Array.from({ length: n + 1 }, (_, i): P2 => { const t = a0 + (a1 - a0) * i / n; return [cx + r * Math.cos(t), cz + r * Math.sin(t)]; });
-  return { buildNet, route, plen, bez, arc, sirenNet, park: park_, walks: () => walkL, lightAt, walkLight, lightTick };
+  return { buildNet, roadMesh: () => roadM, route, plen, bez, arc, sirenNet, park: park_, walks: () => walkL, lightAt, walkLight, lightTick };
 }

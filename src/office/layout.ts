@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from '../common/math.js';
 import type { OSAtLayout } from './state.js';
 import type { P2 } from '../common/types.js';
+import { YARD } from './bank-yard.js';
 
 export function makeLayout(OS: OSAtLayout) {
   const { kit } = OS;
@@ -11,7 +12,7 @@ export function makeLayout(OS: OSAtLayout) {
   const dA = (c: number, t: number, l: number, dt: number) => { const d = ((t - c + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return c + d * (1 - Math.exp(-l * dt)); };
 
   // ── layout constants (building-local unless noted) ──
-  const CW = 60, CD = 33, OX0 = 33, BKX = 27.4, BKZ = -10, EX = 70, BW = 18, BD = 13, BH = 9.2, HX = BW / 2, HZ = BD / 2, FL = .15; // column and row pitch, first column, bank, east turnaround, building box, floor top
+  const CW = 60, CD = 33, OX0 = 33, { BKX, BKZ } = YARD, EX = 70, BW = 18, BD = 13, BH = 9.2, HX = BW / 2, HZ = BD / 2, FL = .15; // column and row pitch, first column, bank, east turnaround, building box, floor top
   // the office grid round the town centre (the bank, the park, the shops, the police station, the apartments): cells [column, row], an office
   // at x cellX(c), z r·CD (its street STZ south of it). Column c >= 0 lies west of the avenue (x -(OX0 + c·CW)), c < 0 east of it (x
   // -(XE + c·CW): 40, 100, 160, ...). Lattice line j (roads.ts) runs north–south at lineX(j): 0 the avenue, j > 0 west, j < 0 east; office c
@@ -21,7 +22,7 @@ export function makeLayout(OS: OSAtLayout) {
   // distance to the centre). MAXOFF: cells in all (the top of the officeMax setting)
   const MAXOFF = 100, NROW = 6, XE = 20, cellX = (c: number) => c >= 0 ? -(OX0 + c * CW) : -(XE + c * CW);
   const lineX = (j: number) => j > 0 ? cellX(j - 1) - CW / 2 : j < 0 ? cellX(j) + CW / 2 : 0;
-  const CENTRE: [number, number, number, number][] = [[12, 43, -18, 15], [43.6, 80, -8, 12.3], [44.5, 120, -27, 33], [12, 68, 25.6, 39], [14, 83.5, -100.9, -53.9]]; // bank and yard, park, shops, police station, apartments: [x0, x1, z0, z1]
+  const CENTRE: [number, number, number, number][] = [[12, 43, -24.5, 15], [43.6, 80, -8, 12.3], [44.5, 120, -27, 33], [12, 68, 25.6, 39], [14, 83.5, -100.9, -53.9]]; // bank and yard, park, shops, police station, apartments: [x0, x1, z0, z1]
   const cellOk = (c: number, r: number) => c === -1 || c === -2 ? r >= 2 : true;
   // the cells of the extra police stations (police-station.ts; one more for every 20 offices, the first at 21): spread over the town (west,
   // north-east, east, south-west of the centre; the first station stands south of the centre), each at about the ring the town has grown to
@@ -63,11 +64,11 @@ export function makeLayout(OS: OSAtLayout) {
   // every road has two lanes each way: lane 0 (inner, by the centre line) and lane 1 (outer, keep right); LO is the outer lane, the one out roads join
   // roundabouts have two lanes too: RO the outer lane's radius, RI the inner one's; RT the tarmac, RY the line a vehicle waits at
   const LA = .95, LO = 2.85, LN2 = [LA, LO], RW = 3.8, RO = 6, RIN = 4.1, RT = 7.4, RY = RO + 1.15, RR = RO;
-  const PKT_TOK = 20000, CARRY = 10, TRAY = 12, DOCKMAX = 300, MAXTRUCK = 16, BAYW = 2, BAYR = 2.6; // one packet = one drive ≈ 20,000 tokens; drives per layer of the dock pile, most drives a dock holds; bays at the bank
+  const PKT_TOK = 20000, CARRY = 10, TRAY = 12, DOCKMAX = 300, MAXTRUCK = 16, { BAYW, BAYR } = YARD; // one packet = one drive ≈ 20,000 tokens; drives per layer of the dock pile, most drives a dock holds; bays at the bank
   // bank yard: two rows of BAYN bays, one behind the other, each with its own pair of lanes in front of it (row 0 by the street, row 1 behind it,
   // in front of the bank). Bays 0..7 are row 0, 8..15 row 1. A car comes in at the in road (east), drives north along the east side to its row,
   // west along the row's in lane and reverses into its bay; it leaves west along the row's out lane and south along the west side to the out road
-  const BAYN = 8, BAYD = 9, BAYZ = 8.2, AZ = 11.6, BZ = 13.9, BOX = 15, BIX = BOX + 24.6, BFX = BIX + 3.1, BFW = BOX - 2.9, BFZ = 14.75, BBZ = BKZ - 7.8; // front row: bays, lane out (near the bays), lane in; out road, in road, east and west fence, front and back fence
+  const { BAYN, BAYD, BAYZ, AZ, BZ, BOX, BIX, BFX, BFW, BFZ, BBZ } = YARD; // front row: bays, lane out (near the bays), lane in; out road, in road, east and west fence, front and back fence
   const rowOf = (i: number) => Math.floor(i / BAYN), BAYX = (i: number) => BOX + 5.6 + (i % BAYN) * BAYW, bayZ = (i: number) => BAYZ - rowOf(i) * BAYD, outZ = (i: number) => AZ - rowOf(i) * BAYD, inZ = (i: number) => BZ - rowOf(i) * BAYD;
   const PLZ = 30, POX = 13, PR = 2.6, PSZ = PLZ + PR + 1, PRZ = PSZ + 3.4, PBAY = [34, 36.5, 39, 42], PDOOR = [30.6, 36], SH = 2.1, PIX = 56; // PIX: the police station's in road, off the street's eastbound lanes west of roundabout E; police station: yard lane (out), out road, turn radius, parking row, back lane (in), bays (3 patrol cars, the SWAT van), door step; shoulder: a stop this far right of the lane
   const LINGER = 240e3;                                                                   // a colleague stays in the meeting room or kitchen this long after their last turn
@@ -79,7 +80,7 @@ export function makeLayout(OS: OSAtLayout) {
 .sign.ob.nd{box-shadow:0 0 0 2px #3d8bff;color:#d6e6ff}
 .sign.orow{pointer-events:auto}.sign.orow .nd{display:none;font:700 10px var(--font-mono);text-transform:uppercase;color:#8fbcff}
 .sign.orow.ask{box-shadow:0 0 0 2px #3d8bff}.sign.orow.ask .nd{display:inline}.sign.orow.on{box-shadow:0 0 0 2px var(--color-signal)}
-.sign.wh.obank{pointer-events:auto}.sign.more.omore{pointer-events:none}`;
+.sign.more.omore{pointer-events:none}`;
   document.head.appendChild(st);
 
   // ── light and ground ──

@@ -46,6 +46,10 @@ import { walkNet, roadTest } from './walknet.js';
 import { makeBubbles } from './bubbles.js';
 import { makeCrossings } from './crossings.js';
 import { makePatrols } from './patrol.js';
+import { makeFoodTruck } from './food-truck.js';
+import { makePassingRain } from './passing-rain.js';
+import { makePizzaScooter } from './pizza-scooter.js';
+import { makeWindowCleaners } from './window-cleaners.js';
 import { carryOnLeave, takeCarry, type Carry } from '../app/carry.js';
 import type { P2 } from '../common/types.js';
 
@@ -80,7 +84,7 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const shops = makeShops(OS, SHOP_SITE), life = makeShoppers(OS, shops), visit = makeShopVisitors(OS, shops, life), deliv = makeDeliveries(OS, shops, visit);
   let shopForce: number | null = null; // probe shops(b): hold the busyness at b (null: follow the snapshots again)
   { const f0 = OS.frame, s0 = OS.sync;
-    OS.frame = (dt, t) => { f0(dt, t); life.frame(dt, t); visit.frame(dt); deliv.frame(dt); };
+    OS.frame = (dt, t) => { fn++; f0(dt, t); life.frame(dt, t); visit.frame(dt); deliv.frame(dt); };
     OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); const b = shopForce ?? busyness(st); life.setBusy(b); visit.setBusy(b); deliv.setBusy(b); }; }
   // ── patrol cars cruising the town, now and then a speeder pulled over for a ticket (patrol.ts; setting patrols): stepped after the frame (after stepFolk) ──
   const patrols = makePatrols(OS); { const f0 = OS.frame; OS.frame = (dt, t) => { f0(dt, t); patrols.frame(dt, t); }; }
@@ -105,6 +109,7 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const peek = makePeek(OS, flats); { const f4 = OS.frame; OS.frame = (dt, t) => { f4(dt, t); peek.frame(); }; }
   // ── finished agents drive home to it (or to the shops first), park, walk in, their windows light up (homes.ts; OS.homeTrip, read by sports cars) ──
   const homes = makeHomes(OS, flats, visit); { const f3 = OS.frame; OS.frame = (dt, t) => { f3(dt, t); homes.frame(dt); }; }
+  try { homes.setOn(window.CWFun.get('homes') !== false); window.CWFun.on((k, v) => { if (k === 'homes') homes.setOn(v !== false); }); } catch { /* no settings: on */ } // setting 'homes': off = finished agents drive off out of town
   // ── kids in the park (kids.ts, more the busier town is), dog walkers on the sidewalks (dogs.ts on walknet.ts's graph of the sidewalks roads.ts
   //    draws, made again when the road net changes; setting dogWalkers), one set of speech bubbles (bubbles.ts, OS.bubbles: the robbery's shouting) ──
   const kids = makeKids(OS, OS.park), bubbles = OS.bubbles ??= makeBubbles(OS);
@@ -112,15 +117,23 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
   const dogCap = () => { try { return window.CWFun ? window.CWFun.get('dogWalkers') : DOG_DEFAULT; } catch (e) { return DOG_DEFAULT; } };
   const flatDoors = flats.doors.map(d => { const P = d.fromPavement.world.slice().reverse(), q = P[P.length - 1]; return { path: [...P, [q[0], HOME_SITE.z + 6.5 - OS.RW - .7] as P2] }; }); // door → pavement → the road's sidewalk
   let dogs: DogWalkers | null = null, dogKey: unknown = null, kidForce: number | null = null, dogN: number[] = [];
-  OS.feet = () => dogs ? dogs.feet() : []; // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive)
+  const rain = makePassingRain(OS); // the passing rain (passing-rain.ts): a shower sweeps over the town, umbrellas, wet streets
+  const pizza = makePizzaScooter(OS); // the pizza scooter (pizza-scooter.ts): drives the town's lanes to the office that has been running longest
+  const cleaners = makeWindowCleaners(OS); // the window cleaners' gondola on an office face (window-cleaners.ts)
+  const lunch = makeFoodTruck(OS); // the lunch food truck by the park (food-truck.ts): its customers walk the same graph and are in OS.feet too
+  // (traffic stops for anybody on foot in its way: a dropped kerb over an out road, a shop's drive). Every vehicle asks every frame, so both
+  // lists are made once a frame (fn counts the frames); walkers() is the people alone, without the dogs (the rain's umbrellas)
+  let fn = 0; const feetC = { n: -1, v: [] as number[] }, walkC = { n: -1, v: [] as number[] };
+  OS.feet = () => { if (feetC.n !== fn) { feetC.n = fn; feetC.v = dogs ? dogs.feet().concat(lunch.feet()) : lunch.feet(); } return feetC.v; };
+  OS.walkers = () => { if (walkC.n !== fn) { walkC.n = fn; walkC.v = dogs ? dogs.walkers().concat(lunch.feet()) : lunch.feet(); } return walkC.v; };
   const kidCap = () => { try { return window.CWFun ? window.CWFun.get('kids') : 12; } catch (e) { return 12; } };
   let kidBusy = 3; const kidN = () => kidForce ?? Math.min(kidCap(), kidBusy); // the busyness says how many, the kids setting caps it (0: empty, the parents go too)
   window.addEventListener('cw-fun', e => { const d = (e as CustomEvent<{ key: string }>).detail; if (d && d.key === 'dogWalkers') dogs?.setMax(dogCap()); if (d && d.key === 'kids') kids.setCount(kidN()); });
   { const f0 = OS.frame, s0 = OS.sync;
     OS.frame = (dt, t) => { f0(dt, t);
-      if (OS.net.key !== dogKey && OS.walks().lines.length) { dogKey = OS.net.key; dogs?.dispose(); const W = walkNet(OS.walks(), flatDoors); W.road = roadTest([...OS.net.N.values()].flatMap(n => n.e.map(e => e.pts))); dogN =[W.nodes.length, W.edges.length, W.ends?.length ?? 0, W.doors?.length ?? 0]; dogs = makeDogWalkers(OS, W); dogs.setMax(dogCap()); }
-      kids.frame(dt, t); dogs?.frame(dt, t); bubbles.frame(dt); };
-    OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); kidBusy = Math.round(3 + busyness(st) * (MAXKIDS - 3)); kids.setCount(kidN(), true); }; } // soft: no kids or parents fading in and out as the count wobbles
+      if (OS.net.key !== dogKey && OS.walks().lines.length) { dogKey = OS.net.key; dogs?.dispose(); const W = walkNet(OS.walks(), flatDoors); W.road = roadTest([...OS.net.N.values()].flatMap(n => n.e.map(e => e.pts))); dogN =[W.nodes.length, W.edges.length, W.ends?.length ?? 0, W.doors?.length ?? 0]; dogs = makeDogWalkers(OS, W); dogs.setMax(dogCap()); lunch.setNet(W); }
+      kids.frame(dt, t); dogs?.frame(dt, t); lunch.frame(dt); cleaners.frame(dt); pizza.frame(dt); rain.frame(dt); bubbles.frame(dt); };
+    OS.sync = (st, ev, d, i) => { s0(st, ev, d, i); lunch.setBusy(busyness(st)); pizza.setState(st); kidBusy = Math.round(3 + busyness(st) * (MAXKIDS - 3)); kids.setCount(kidN(), true); }; } // soft: no kids or parents fading in and out as the count wobbles
   const { bldgs, people, leavers, cars, trucks, pulses, PGAP, pLog, at, vehs, gap, spawnQ, frame, BFW, BFX, BBZ, STZ, pol, units, folk, rob, fun, ISO, who, sync, focusOf, anchorOf, home, unfocus, tstat, whyLay } = OS;
   const { controls, camera } = ctx;
   // read-only probe for tests and debugging
@@ -169,6 +182,16 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
     kids(n?: number | null) { if (n !== undefined) { kidForce = n; kids.setCount(kidN()); } return { force: kidForce, cap: kidCap(), busy: kidBusy, obstacles: OS.park.obstacles || [], ...kids.stats() }; },
     // bubbles(x, z): also put two test bubbles 0.6 m apart at (x, z), to see them kept apart on screen
     dogs: () => dogs ? { ...dogs.stats(), net: dogN } : null,
+    // lunch(): the food truck (st: none | in | open | out, how long it stays open, who waits and walks, when the next lunch is); lunch('start'): a lunch now
+    // cleaners(): the window cleaners (running, which office, seconds into the round); cleaners('start'): a round now
+    // rain(): the passing rain (st: none | rain | drying, seconds in, wetness 0..1, umbrellas up); rain('start'): a shower now
+    // feet(): what traffic gives way to (same: one array for the whole frame, not one per vehicle), dogs: the dog walkers' x, z, dog x, dog z
+    feet: () => ({ same: !!OS.feet && OS.feet() === OS.feet(), dogs: dogs ? dogs.feet().slice() : [] }),
+    rain(cmd?: 'start') { const started = cmd === 'start' ? rain.start() : undefined; return { ...rain.stats(), started }; },
+    // pizza(): the pizza scooter (st: none | in | door | out, which office, whether the data picked it); pizza('start'): an order now
+    pizza(cmd?: 'start') { const started = cmd === 'start' ? pizza.start() : undefined; return { ...pizza.stats(), started }; },
+    cleaners(cmd?: 'start') { const started = cmd === 'start' ? cleaners.start() : undefined; return { ...cleaners.stats(), started }; },
+    lunch(cmd?: 'start') { const started = cmd === 'start' ? lunch.start() : undefined; return { ...lunch.stats(), started }; },
     // zebras(): zebras in town and claimed now; vehicles that stopped for one (longest stop, stopped now); walkers that waited at the kerb (longest wait, waiting now); holds at a roundabout's line
     zebras: (on?: boolean) => { if (on === false) Object.assign(zeb, { pass: () => true, stopAt: () => null, ringHold: () => false }); return zeb.stats(); }, // zebras(false): nobody gives way any more, for A/B runs (until reload)
     bubbles(x?: number, z?: number) { if (x != null && z != null) { const p = controls.target.clone(); bubbles.say(() => p.set(x, 1.75, z), 'Blorp grenk fazoo!', { ms: 6000, tone: 'cop' }); const q = controls.target.clone(); bubbles.say(() => q.set(x + .6, 1.75, z + .2), 'Skrim?! %&#@!', { ms: 6000, tone: 'driver' }); } return bubbles.stats(); },
@@ -194,6 +217,10 @@ export function buildOffice(ctx: SceneCtx, kit: OfficeKit): SceneApi {
     // stands at), drives on board, the pile at its office
     dockprobe: () => OS.trucks.filter(T => T.F).map((T, i) => { const L = T.leg, w = L && T.v < .05 && L.ev.find(e => !e.done && e.wait && !e.ok), lay = T.st === 'back' && !T.ret;
       return [OS.trucks.indexOf(T), lay ? 'lay' : T.st, lay ? whyLay(T) : w ? w.tag || '?' : '', T.load.length, T.F!.dock.q.length, i]; }), // every street stretch a robbery spot can be picked on (probe)
+    // loop(): every armoured car: its number, state, bay, x, z, speed, drives on board, the wait it stands at, seconds held, when it claimed its bay area (rvg), moving (mv) (held: standing outside a bay
+    // and the garage); maxHeld(): the longest of those (probe)
+    loop: () => OS.trucks.map((T, i) => { const w = T.leg && T.v < .05 && T.leg.ev.find(e => !e.done && e.wait && !e.ok); return [i, T.st, T.bay, +T.x.toFixed(1), +T.z.toFixed(1), +T.v.toFixed(1), T.load.length, w ? w.tag || '?' : '', +(T.held || 0).toFixed(0), +(T.rvg || 0).toFixed(1), T.mv ? 1 : 0]; }),
+    maxHeld: () => Math.max(0, ...OS.trucks.map(T => T.held || 0)),
     gates: () => ({ docks: [...OS.bldgs.values()].map(F => [F.id, F.dock.q.length, +((F.dock.rate || 0) * 60).toFixed(1), +(F.dock.trip || 0).toFixed(0),
         OS.trucks.filter(T => T.F === F && (T.st === 'out' || T.st === 'load' || T.st === 'back')).length, OS.trucks.filter(T => T.F === F && T.q).length]), booms: OS.booms.map(B => ({ x: B.x, z: B.z, o: +B.o.toFixed(2), near: OS.vehs.filter(A => Math.hypot(A.x - B.x, A.z - B.z) < 8).map(A => [A.kind, +A.x.toFixed(1), +A.z.toFixed(1)]) })),
       trucks: OS.trucks.map(T => [T.st, +T.x.toFixed(1), +T.z.toFixed(1), +T.v.toFixed(1), ...(T.leg ? T.leg.ev.filter(e => e.tag === 'leftin' || e.tag === 'leftout').filter(e => e.s > T.s - 1).map(e => e.tag + '@' + (e.s - T.s).toFixed(0)) : [])]) }),

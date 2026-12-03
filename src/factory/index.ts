@@ -22,6 +22,10 @@ import { makeTowTruck } from './vehicles/tow-truck.js';
 import { makeSync } from './sync.js';
 import { makeFrame } from './frame.js';
 import { makeFocus } from './focus.js';
+import { makeShiftChange } from './shift.js';
+import { makeInspectionDrone } from './drone.js';
+import { makeSupplyTrain } from './train.js';
+import { makeFactoryCat } from './cat.js';
 import { carryOnLeave, takeCarry, type Carry } from '../app/carry.js';
 
 export function buildScene(ctx: SceneCtx) {
@@ -39,6 +43,11 @@ export function buildScene(ctx: SceneCtx) {
   Object.assign(FS, makeSync(FS)); // data sync, boards, hover
   Object.assign(FS, makeFrame(FS)); // per-frame update
   Object.assign(FS, makeFocus(FS)); // labels, focus, camera framing
+  // ── scenery (each wraps FS.frame itself, so it runs inside the frame the app and the probe both call; shows no data)
+  const shift = makeShiftChange(FS); // shift change: siren, canteen hut, a fresh crew
+  const drone = makeInspectionDrone(FS); // inspection drone: sweeps a hall (one with an error, else at random)
+  const cat = makeFactoryCat(FS); // a cat naps on crates in the front yard and is chased off by robots
+  const train = makeSupplyTrain(FS); // supply train on a track round the site, unloading over the warehouse back wall
   // ── loads in transit across a view switch (app/carry.ts): the last view's loads go onto the docks after the first sync, ours are handed on when the page goes ──
   { const s0 = FS.sync; let carry: Carry | null = takeCarry();
     FS.sync = (st, ev, d, i) => { s0(st, ev, d, i); if (!carry) return; for (const [id, cols] of carry) { const f = FS.facs.get(id); if (f) for (const h of cols) FS.dockCrate(f.dock, new THREE.Color(h)); } carry = null; };
@@ -48,13 +57,13 @@ export function buildScene(ctx: SceneCtx) {
   window.__fac = {
     stats: () => { let queued = 0, carried = 0, dropping = 0; for (const dk of docks) if (dk) queued += dk.queue.length; for (const c of cr) if (!c.dead) { if (c.st === 'deck' || c.st === 'agv') carried++; else if (c.st === 'drop') dropping++; }
       return Object.assign({ queued, carried, dropping, robots: robots.length, want: FS.fleetWant, arms: arms.size, factories: facs.size, lines: lineIdx.size, crates: cr.length }, stats); },
-    ms: () => FS.frameMs, simT: () => FS.simT,
+    ms: () => FS.frameMs, simT: () => FS.simT, shift, drone, train, cat,
     path: (id: number) => { const r = robots.find(r => r.id === id); return r && r.path ? { s: r.s, pts: r.path.pts.map(p => [+p[0].toFixed(2), +p[1].toFixed(2)]), cum: r.path.cum.map(v => +v.toFixed(1)) } : null; },
     step(sec: number, dt = 1 / 30) { for (let n = Math.round(sec / dt); n > 0; n--) frame(dt, FS.simT); }, // test hook: advance the simulation without rendering
     armList: () => [...arms.values()].map(A => ({ id: A.a.id, st: A.a.status, kind: A.a.kind, line: A.line.id, si: A.si, lv: !!A.leaving, cy: A.cycling, dr: A.dropped })), dyingN: () => dyingArms.size,
     belts: () => [...facs.values()].map(f => ({ id: f.id, cross: { off: f.ct.offset.x, sp: f.cs, load: f.crossLoad, rd: f.cd, rollers: f.crossR.length }, lines: f.lines.map(l => ({ id: l.id, off: l.bt.offset.x, sp: l.sp, load: l.load, rd: l.rd })) })),
     info: () => { const i = ctx.renderer.info.render; return { calls: i.calls, tris: i.triangles }; },
-    robots: () => robots.map(r => ({ hx: r.hx, hz: r.hz, s: r.s, back: r.back || 0, Jd: (r.J || []).map(j => [j.n.id, +j.a.toFixed(1), +j.b.toFixed(1), j.held ? 1 : 0, j.done ? 1 : 0]), ahead: r.path ? [-1, 0, 1, 2, 3, 4].map(d => pathAt(r.path, Math.max(0, r.s + d), r.pi).map(v => +v.toFixed(2))) : null, id: r.id, st: r.st, load: r.load.length, x: r.x, z: r.z, wait: !!r.wait, v: r.v, task: r.task && r.task.kind, to: r.path && r.path.pts[r.path.pts.length - 1], left: r.path ? r.path.len - r.s : 0, born: r.born, dying: r.dying, idle: r.idle, held: (r.J || []).filter(j => j.held).map(j => j.n.id), dk: r.task && (r.task as PickTask).dk ? (r.task as PickTask).dk.k : null, unstuck: r.unstuck || 0, why: r.why || '', blk: r.blk ? (r.blk as Robot).id : null, wb: (() => { const j = (r.J || []).find(j => !j.held && !j.done); return j ? [j.n.id, +(j.a - r.s).toFixed(1), ...[...j.n.hs].map(h => (h.r as Robot).id + ':' + h.r.st + ':' + h.r.v.toFixed(1) + ':' + (h.r.blk ? (h.r.blk as Robot).id : '-') + ':' + ((h.r as Robot).task && (h.r as Robot).task!.kind))] : null; })() })),
+    robots: () => robots.map(r => ({ rb: (r.RB || []).filter(v => !v.done).map(v => [+v.n.x.toFixed(1), +v.n.z.toFixed(1), +v.a.toFixed(1), +v.q.toFixed(1), +v.b.toFixed(1)]), hx: r.hx, hz: r.hz, s: r.s, back: r.back || 0, Jd: (r.J || []).map(j => [j.n.id, +j.a.toFixed(1), +j.b.toFixed(1), j.held ? 1 : 0, j.done ? 1 : 0]), ahead: r.path ? [-1, 0, 1, 2, 3, 4].map(d => pathAt(r.path, Math.max(0, r.s + d), r.pi).map(v => +v.toFixed(2))) : null, id: r.id, st: r.st, load: r.load.length, x: r.x, z: r.z, wait: !!r.wait, v: r.v, task: r.task && r.task.kind, to: r.path && r.path.pts[r.path.pts.length - 1], left: r.path ? r.path.len - r.s : 0, born: r.born, dying: r.dying, idle: r.idle, held: (r.J || []).filter(j => j.held).map(j => j.n.id), dk: r.task && (r.task as PickTask).dk ? (r.task as PickTask).dk.k : null, unstuck: r.unstuck || 0, why: r.why || '', blk: r.blk ? (r.blk as Robot).id : null, wb: (() => { const j = (r.J || []).find(j => !j.held && !j.done); return j ? [j.n.id, +(j.a - r.s).toFixed(1), ...[...j.n.hs].map(h => (h.r as Robot).id + ':' + h.r.st + ':' + h.r.v.toFixed(1) + ':' + (h.r.blk ? (h.r.blk as Robot).id : '-') + ':' + ((h.r as Robot).task && (h.r as Robot).task!.kind))] : null; })() })),
     crateGap: () => { const out = { belt: [] as number[], cross: [] as number[], held: [] as number[], top: BELT_TOP, at: null as number[] | null }, v = new THREE.Vector3(); // crate base minus the surface it stands on
       for (const c of cr) if (!c.dead && (c.st === 'belt' || c.st === 'cross')) { if (!out.at && c.st === 'belt') out.at = [c.w.x, c.w.z]; out[c.st].push(c.w.y - CRATE_BASE - (c.st === 'cross' && c.f ? c.f.crossTop ?? BELT_TOP : BELT_TOP)); }
       for (const A of arms.values()) if (A.cycling && A.heldVis && A.u > .55) { A.held.getWorldPosition(v); out.held.push(v.y + G.held.boundingBox!.min.y * A.scale - BELT_TOP); }
@@ -62,6 +71,7 @@ export function buildScene(ctx: SceneCtx) {
     docks: () => docks.filter(Boolean).map(dk => ({ k: dk.k, q: dk.queue.length, res: dk.reserved, cl: dk.claims || 0, st: !!stopOf({ kind: 'dock', dk }), f: !!dk.f })),
     flood(n: number) { const fs = [...facs.values()]; for (let i = 0; i < n && fs.length; i++) { const f = fs[i % fs.length], c = newCrate(crateCol('qa')); if (!c) return; // test hook: crates straight onto docks
       W(f, XC, (f.crossTop ?? BELT_TOP) + CRATE_BASE, 0, c.w); c.dock = f.dock; c.st = 'hop'; c.t = 0; c.from = c.w.clone(); c.qi = f.dock.queue.length; f.dock.queue.push(c); stats.docked++; FS.rateAcc++; } },
+    dockLoad(k: number, n: number) { const dk = FS.dockFor(k); for (let i = 0; i < n; i++) { FS.dockCrate(dk, crateCol('qa')); stats.docked++; FS.rateAcc++; } return dk.queue.length; }, // test hook: crates straight onto dock k (no hall needed)
     armPts: () => [...arms.values(), ...dyingArms].map(A => ({ id: A.a.id, line: A.line.id, si: A.si, s: A.scale, pts: ['turn', 'sh', 'el', 'wr', 'held'].map(n => A[n as ArmNode].getWorldPosition(new THREE.Vector3()).toArray()) })), // test hook: arm joint world positions
     breakdown: (id?: number) => BRK.force(id), tow: () => BRK.info(), // test hooks: force a breakdown (any eligible robot, or robot id), breakdown phase
     view(x: number, z: number, zoom: number) { controls.autoRotate = false; controls.target.set(x, 0, z); camera.position.set(x + 30, 31, z + 30); camera.zoom = zoom; camera.updateProjectionMatrix(); },

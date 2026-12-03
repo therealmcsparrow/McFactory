@@ -11,7 +11,7 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { createHUD } from './hud.js';
 import { agentIndex, DS, reindex, fmt } from './data.js';
 import { webglOK, $, reduced } from '../common/dom.js';
-import { easeIO, clamp } from '../common/math.js';
+import { easeIO, clamp, damp } from '../common/math.js';
 import type { AgentDelta, AgentStatus, AppApi, AppOptions, Pick as PickT, SceneApi, SceneCtx } from '../common/types.js';
 
 export type { AppOptions };
@@ -107,9 +107,10 @@ export function startApp(buildScene: (ctx: SceneCtx) => SceneApi, o: AppOptions)
   applyShift();
   addEventListener('resize', resize);
 
-  let fly: Fly | null = null, lastInput = -1e9, focused: PickT | null = null;
+  let fly: Fly | null = null, lastInput = -1e9, focused: PickT | null = null, follow: (() => THREE.Vector3 | null) | null = null;
+  const fdel = new THREE.Vector3();
   function flyTo(target: THREE.Vector3, { zoom, dist, toPos, dur = 1.6 }: FlyOpts = {}) {
-    const fromT = controls.target.clone(), fromP = camera.position.clone();
+    follow = null; const fromT = controls.target.clone(), fromP = camera.position.clone();
     const d = fromP.clone().sub(fromT); const len = dist ?? d.length();
     const toP = toPos ? toPos.clone() : target.clone().add(d.normalize().multiplyScalar(len));
     fly = { t: 0, dur: reduced ? 0.0001 : dur, fromT, fromP, fromZ: camera.zoom, toT: target.clone(), toP, toZ: zoom ?? camera.zoom };
@@ -120,7 +121,7 @@ export function startApp(buildScene: (ctx: SceneCtx) => SceneApi, o: AppOptions)
     camera.zoom = fly.fromZ + (fly.toZ - fly.fromZ) * k; camera.updateProjectionMatrix();
     if (fly.t >= 1) { fly = null; $('#skip')?.classList.remove('on'); }
   }
-  controls.addEventListener('start', () => { lastInput = performance.now(); controls.autoRotate = false; if (fly && fly.intro) { finishIntro(); } else fly = null; });
+  controls.addEventListener('start', () => { lastInput = performance.now(); controls.autoRotate = false; follow = null; if (fly && fly.intro) { finishIntro(); } else fly = null; });
   function finishIntro() { if (!fly) return; controls.target.copy(fly.toT); camera.position.copy(fly.toP); camera.zoom = fly.toZ; camera.updateProjectionMatrix(); fly = null; $('#skip')?.classList.remove('on'); }
   if (!reduced && o.intro) {
     camera.position.copy(o.intro.pos); controls.target.copy(o.intro.target ?? home.target); camera.zoom = o.intro.zoom ?? home.zoom; camera.updateProjectionMatrix();
@@ -133,7 +134,7 @@ export function startApp(buildScene: (ctx: SceneCtx) => SceneApi, o: AppOptions)
   const ctx: SceneCtx = { THREE, scene, camera, view, renderer, controls, CSS2DObject, reduced, composer, bloom,
     addPickable(m, pick) { m.userData.pick = pick; pickables.push(m); },
     removePickable(m) { const i = pickables.indexOf(m); if (i >= 0) pickables.splice(i, 1); },
-    focus: (k, id) => api.focus(k, id), flyTo: (t, f) => flyTo(t, f), flying: () => !!fly, hud };
+    focus: (k, id) => api.focus(k, id), flyTo: (t, f) => flyTo(t, f), flying: () => !!fly, follow: g => { follow = g; }, hud };
   const S = buildScene(ctx);
   api.onFloor = id => S.onFloor(id);
   api.lineSlots = id => S.lineSlots(id);
@@ -233,6 +234,7 @@ export function startApp(buildScene: (ctx: SceneCtx) => SceneApi, o: AppOptions)
     adaptRes(performance.now());
     const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
     updateFly(dt);
+    if (follow && !fly) { const g = follow(); if (!g) follow = null; else { const c = controls.target; fdel.set(damp(c.x, g.x, 2.5, dt) - c.x, damp(c.y, g.y, 2.5, dt) - c.y, damp(c.z, g.z, 2.5, dt) - c.z); c.add(fdel); camera.position.add(fdel); } }
     // no idle return: the camera stays where you left it; only Esc / the back button goes back to the overview
     controls.update(dt);
     S.frame(dt, t);

@@ -13,7 +13,7 @@ export function makeAgvs(FS: FSAtAgvs) {
   const RM = { skirt: jointM, body: mat('#e2a516', { roughness: .45, metalness: .2 }), deck: steel, light: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }) };
   // the fleet: setting robots (1..RMAX, default NB, one per parking spot). Past the spots, the robots that find no free spot when they are done
   // go back to the charging store (fade out, afterTask); new ones come out on a spot that a robot at work has left (spawnRobot)
-  const RMAX = 50, fleetCap = () => { try { return window.CWFun ? clamp(window.CWFun.get('robots'), 1, RMAX) : NB; } catch (e) { return NB; } };
+  const RMAX = 50,  fleetCap = () => { try { return window.CWFun ? clamp(window.CWFun.get('robots'), 1, RMAX) : NB; } catch (e) { return NB; } };
   const RIM = {} as Record<keyof typeof RG, THREE.InstancedMesh>; for (const k in RG) { const im = new THREE.InstancedMesh(RG[k as keyof typeof RG], RM[k as keyof typeof RM], RMAX); im.frustumCulled = false; im.castShadow = k !== 'light'; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < NB; i++) im.setMatrixAt(i, Z0); if (k === 'light') for (let i = 0; i < NB; i++) im.setColorAt(i, OFFC); scene.add(im); RIM[k as keyof typeof RIM] = im; }
   const robots: Robot[] = []; let rid = 0, rateEMA = 0, fleetT = 0, jamT = 0, calmT = 0, jamCap = Infinity; FS.rateAcc = 0; FS.fleetWant = 2;
   const VMAX = 4, ACC = 2.6, DEC = ACC * 3, VC = 1.5, GAPD = .45, LAT = .72;
@@ -160,7 +160,7 @@ export function makeAgvs(FS: FSAtAgvs) {
   }
   function aheadGap(r: Mover, from = 0, look0 = 0) { // path distance to the nearest robot sitting on my path ahead (same lane)
     const P = r.path!, look = look0 || GAPD + r.v * r.v / (2 * DEC) + 1.2; let best = 1e9; if (!from) r.blk = null;
-    for (const o of FS.BRK.OBST.length ? (robots as Mover[]).concat(FS.BRK.OBST) : robots) { if (o === r || o.shoulder || (o.towed && r.isTruck) || (o.dying && o.scale < .3) || (r.isTruck && o.blk === r)) continue; // shoulder: broken robot off the lane; OBST: tow truck; a robot that waits for the truck (crossing or merging with it) cannot be waited for in turn: the truck goes first, sepHold keeps the distance
+    for (const o of FS.BRK.OBST.length ? (robots as Mover[]).concat(FS.BRK.OBST) : robots) { if (o === r || o.shoulder || (o.towed && r.isTruck) || (o.dying && o.scale < .3) || (r.isTruck && o.blk === r) || (o.blk === r && !from && !r.isTruck && !o.isTruck && r.id < o.id && Math.hypot(o.x - r.x, o.z - r.z) < MIND + .45)) continue; // two robots each following the other, side by side on merging paths: a cycle that never moves. The lower id goes on (sepHold keeps the gap); // shoulder: broken robot off the lane; OBST: tow truck; a robot that waits for the truck (crossing or merging with it) cannot be waited for in turn: the truck goes first, sepHold keeps the distance
       const c = pathAt(P, r.s + from + look / 2, r.pi); if (Math.abs(o.x - c[0]) > look / 2 + 1.5 || Math.abs(o.z - c[1]) > look / 2 + 1.5) continue;
       for (let d = from + .35; d <= from + look; d += .15) { const p = pathAt(P, r.s + d, r.pi); if ((p[0] - o.x) ** 2 + (p[1] - o.z) ** 2 < LAT * LAT) { if (d < best) { best = d; if (!from) r.blk = o; } break; } } }
     return best;
@@ -195,15 +195,18 @@ export function makeAgvs(FS: FSAtAgvs) {
       if (hit && !onTrackAhead(r, o, j.b - r.s + 1)) return false; }
     return true;
   }
+  const RBLINE = .9; // the yield line lies this far before the lead-in point: a robot waiting there stays out of the ring lane (a ring robot passing it must keep the robot spacing, or both lock each other)
   function rbStop(r: Mover) { // roundabout yield: enter only when no robot on the ring will pass my entry soon, and the ring is not crowded
     const v = (r.RB || []).find(v => !v.done && r.s < v.b + .3); if (!v) return 1e9; if (r.s > v.b) { v.done = true; return 1e9; }
-    if (r.s >= v.a - .05) return 1e9; if (v.a - r.s > r.v * r.v / (2 * DEC) + 1.2) return 1e9; // committed, or still far
+    const line = v.a - RBLINE; if (r.s >= line - .05) return 1e9; if (line - r.s > r.v * r.v / (2 * DEC) + 1.2) return 1e9; // committed, or still far
     const n = v.n, TAU = 2 * Math.PI; let inside = 0;
-    for (const o of FS.BRK.OBST.length ? (robots as Mover[]).concat(FS.BRK.OBST) : robots) { if (o === r || (o.dying && o.scale < .3) || o.st !== 'go' || !o.RB) continue; const w = o.RB.find(w => w.n === n && !w.done && o.s >= w.a - .05 && o.s <= w.b); if (!w) continue;
-      inside++; if (o.s > w.q) continue; // already leaving the ring
-      const ph = Math.atan2(o.z - n.z, o.x - n.x), up = ((ph - v.ai) % TAU + TAU) % TAU, rem = ((ph - w.ao) % TAU + TAU) % TAU; // circulation runs toward decreasing angle
-      if (up < Math.min(rem + .5, 2.4) || up > TAU - .55) return v.a - .05; }
-    return inside >= 4 ? v.a - .05 : 1e9;
+    for (const o of FS.BRK.OBST.length ? (robots as Mover[]).concat(FS.BRK.OBST) : robots) { if (o === r || (o.dying && o.scale < .3) || o.st !== 'go' || !o.RB) continue; let w = o.RB.find(w => w.n === n && !w.done && o.s >= w.a - RBLINE - .05 && o.s <= w.b), ph = 0;
+      if (w) { inside++; if (o.s > w.q) continue; ph = Math.atan2(o.z - n.z, o.x - n.x); } // already leaving the ring: no conflict
+      else { // not yet past its own yield line, but about to enter: two robots that pass their lines in the same second from different arms meet on the ring and lock each other (hard spacing). The lower id has priority, so no cycle of waits
+        w = o.RB.find(w => w.n === n && !w.done && o.s < w.a - RBLINE - .05 && o.s > w.a - RBLINE - 3.5); if (!w || !(((o as Robot).id ?? 1e9) < ((r as Robot).id ?? -1))) continue; ph = w.ai; } // it will join the ring at its entry angle
+      const up = ((ph - v.ai) % TAU + TAU) % TAU, rem = ((ph - w.ao) % TAU + TAU) % TAU; // circulation runs toward decreasing angle
+      if (up < Math.min(rem + .5, 2.4) || up > TAU - .55) return line; }
+    return inside >= 4 ? line : 1e9;
   }
   function boxStop(r: Robot) { // junction boxes: enter when no crossing movement holds the box (and any box right after it) and there is room behind it
     for (const j of r.J) if (j.held && r.s - .5 > j.b) { j.n.hs.delete(j); j.held = false; j.done = true; }
@@ -216,12 +219,13 @@ export function makeAgvs(FS: FSAtAgvs) {
     return j.a - .6;
   }
   const MIND = .96, MINF = .93; // robot length .92 plus a little; MINF: the closest a robot may ever come (hard floor, above the .92 robot length)
+  const HOLDRELAX = 4, MINR = .72; // seconds of hard hold, then the smaller gap (still no overlap)
   function sepHold(r: Mover, dt: number, md = MIND) { // would my next step bring me closer than md to a robot ahead of me (any state)?
     const P = r.path!, pc = pathAt(P, Math.min(P.len, r.s + r.v * dt), r.pi);
     for (const o of FS.BRK.OBST.length ? (robots as Mover[]).concat(FS.BRK.OBST) : robots) { if (o === r || (o.dying && o.scale < .3) || ((o.towed || o.shoulder) && r.isTruck)) continue;
       const dx = o.x - r.x, dz = o.z - r.z; if (Math.abs(dx) > md + .6 || Math.abs(dz) > md + .6) continue;
       const d2 = Math.hypot(o.x - pc[0], o.z - pc[1]); if (d2 >= md || d2 > Math.hypot(dx, dz) - 1e-4 || dx * (r.hx || 0) + dz * (r.hz || 0) < -.25) continue;
-      if (o.blk === r && d2 >= MINF && (r.isTruck || (!o.isTruck && r.id < o.id))) continue; // two robots holding each other (abreast on lanes .94 apart, or a robot crossing the tow truck): the truck, then the lower id, creeps on, never below the hard floor
+      if (o.blk === r && d2 >= (md < MIND ? .35 : MINF) &&(r.isTruck || (!o.isTruck && r.id < o.id))) continue; // two robots holding each other (abreast on lanes .94 apart, or a robot crossing the tow truck): the truck, then the lower id, creeps on, never below the hard floor
       r.blk = o; return true; }
     return false;
   }
@@ -245,7 +249,9 @@ export function makeAgvs(FS: FSAtAgvs) {
     const bs = boxStop(r); if (bs < 1e8) { const vb = Math.sqrt(2 * DEC * Math.max(0, bs - r.s)); if (vb < vA) { vA = vb; r.why = 'b'; } r.wait = true; }
     const ys = rbStop(r); if (ys < 1e8) { const vy = Math.sqrt(2 * DEC * Math.max(0, ys - r.s)); if (vy < vA) { vA = vy; r.why = 'y'; } r.wait = true; }
     r.v = r.v < vA ? Math.min(vA, r.v + ACC * dt) : Math.max(vA, r.v - DEC * dt);
-    if (r.v > 0 && sepHold(r, dt)) { r.v = 0; r.why = 'h'; return; } } // hard guard: never close in on another robot (or the tow truck) below the robot length
+    // held by the spacing guard for a long time = a pair or ring that blocks itself (the other one follows me, or waits for my lane): creep on with a smaller gap rather than lock up for good
+    if ((r.holdT || 0) > HOLDRELAX) { r.relaxT = 3; r.holdT = 0; } if ((r.relaxT || 0) > 0) r.relaxT! -= dt;
+    if (r.v > 0 && sepHold(r, dt, (r.relaxT || 0) > 0 ? MINR : MIND)) { r.v = 0; r.why = 'h'; r.holdT = (r.holdT || 0) + dt; return; } else if (r.why !== 'h') r.holdT = 0; } // hard guard: never close in on another robot (or the tow truck) below the robot length
     r.s = Math.min(P.len, r.s + r.v * dt);
     while (r.pi < P.pts.length - 2 && P.cum[r.pi + 1] <= r.s) r.pi++;
     const a = P.pts[r.pi], b = P.pts[r.pi + 1] || a, sl = (P.cum[r.pi + 1] ?? P.cum[r.pi]) - P.cum[r.pi], u = sl > 1e-6 ? (r.s - P.cum[r.pi]) / sl : 1;

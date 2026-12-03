@@ -7,6 +7,9 @@ import type { Hall } from './types.js';
 export function makeFrame(FS: FSAtFrame) {
   const { reduced, CH, R, BLUE, AMBER, GREEN, updateSun, whLab, facs, posLine, cr, dyingArms, killLine, relayout, rollersFrame, arms, startDying, reslot, animArm, armCrewFrame, freeArm, ARM_FOLD, poseArm, writeArm, AIM, robotsFrame, BRK, cratesFrame, tickSculptures, CAP, stackScale, stack, stackPos, mS, mM, mQ, ctx } = FS;
   let subT = 0; FS.frameMs = 0; FS.simT = 0;
+  // settings (settings.ts): smoke = chimney smoke, crew = the removal crew (off: a finished arm just goes), sculptures = the roundabout decor
+  const fun = { smoke: true, crew: true, sculptures: true }; type FunK = keyof typeof fun;
+  try { for (const k of ['smoke', 'crew', 'sculptures'] as FunK[]) fun[k] = window.CWFun.get(k) !== false; window.CWFun.on((k, v) => { if (k in fun) fun[k as FunK] = v !== false; }); } catch { /* no settings: all on */ }
   const BC2 = new THREE.Color();
   function shellFrame(f: Hall, dt: number, t: number) { // only the focused hall opens: walls sink to the low walls, roof lifts and fades (instant with reduced motion)
     const want = f.id === FS.focusF ? 1 : 0;
@@ -21,7 +24,7 @@ export function makeFrame(FS: FSAtFrame) {
     else if (f.wait) BC2.copy(AMBER).multiplyScalar(R ? 1 + (Math.sin(t * 4) * .5 + .5) * 1.4 : 1.6);
     else if (f.run) BC2.copy(GREEN).multiplyScalar(1.5); else BC2.set('#2a2d33');
     f.beaconM.color.copy(BC2);
-    for (const m of f.smoke) { const on = !!f.run && !reduced && shut; m.visible = on; if (!on) continue; // chimney smoke while agents run
+    for (const m of f.smoke) { const on = !!f.run && !reduced && shut && fun.smoke; m.visible = on; if (!on) continue; // chimney smoke while agents run
       const u = (t * .25 + m.userData.ph) % 1; m.position.set(f.smokeAt[0] + u * .5, CH + e * 5 + 2.3 + u * 2.2, f.smokeAt[1] - u * .3); m.scale.setScalar(.7 + u * 1.8); m.material.opacity = .82 * Math.sin(u * Math.PI) * fade; }
   }
   function frame(dt: number, t: number) {
@@ -52,7 +55,7 @@ export function makeFrame(FS: FSAtFrame) {
     for (const A of arms.values()) { A.hit.visible = A.line.f.op > .5; animArm(A, dt, t); }
     armCrewFrame(dt, t);
     for (const A of [...dyingArms]) { A.dying += dt; A.heldVis = false;
-      if (A.fin && (reduced || !A.line.f.det)) { freeArm(A); continue; } // finished agent in a closed hall / reduced motion: gone at once
+      if (A.fin && (reduced || !A.line.f.det || !fun.crew)) { freeArm(A); continue; } // finished agent in a closed hall / reduced motion: gone at once
       if (A.retire) { // finished agent: fold (eased), then the removal crew takes it apart (crewFrame writes its pieces)
         if (A.dis) continue;
         A.yaw = damp(A.yaw, ARM_FOLD, 5, dt); A.r = damp(A.r, .32, 5, dt); A.h = damp(A.h, 1.25, 5, dt); poseArm(A);
@@ -63,7 +66,7 @@ export function makeFrame(FS: FSAtFrame) {
     robotsFrame(dt, t);
     BRK.frame(dt, t); // breakdowns: after the robots, before the crates (crates ride the towed robot)
     cratesFrame(dt);
-    tickSculptures(dt);
+    if (fun.sculptures) tickSculptures(dt);
     if ((subT += dt) > .5) { subT = 0; for (const f of facs.values()) { const q = f.dock.queue.length; if (q !== f.q) { f.q = q; setText(f.subQ, q ? `dock: ${q} crate${q === 1 ? '' : 's'} waiting` : 'dock clear'); } } }
     const snap = reduced || FS.snapPile; FS.snapPile = false;
     const prevShown = Math.floor(FS.shown); FS.shown = snap ? FS.target : damp(FS.shown, FS.target, 1.6, dt); if (Math.abs(FS.shown - FS.target) < .5) FS.shown = FS.target;
