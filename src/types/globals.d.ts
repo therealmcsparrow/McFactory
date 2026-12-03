@@ -15,7 +15,7 @@ declare global {
   /** window.__office (office.js): read-only test probes plus robbery(cmd) for the HUD button. */
   /** office.js patrol(): the patrol state the Speeder button reads (more fields exist; only these are typed). */
   interface PatrolState { want: number; out: number; force: boolean; busy: boolean; stop: { phase: string } | null | undefined; [k: string]: unknown }
-  interface OfficeProbe { robbery(cmd?: 'start' | 'soon' | 'head' | 'side'): RobberyState; patrol?(cmd?: 'speed'): PatrolState; lunch?(cmd?: 'start'): { on: boolean; st: string; open: number; waiting: number; walking: number; next: number; lunches: number; started?: boolean }; [k: string]: unknown }
+  interface OfficeProbe { robbery(cmd?: 'start' | 'soon' | 'head' | 'side'): RobberyState; patrol?(cmd?: 'speed'): PatrolState; rain?(cmd?: 'start'): { on: boolean; st: string; t: number; wet: number; umbrellas: number; next: number; showers: number; started?: boolean }; lunch?(cmd?: 'start'): { on: boolean; st: string; open: number; waiting: number; walking: number; next: number; lunches: number; started?: boolean }; [k: string]: unknown }
   /** window.__dunes (dunes/index.ts): test probes, plus what the Duel and Abduction buttons read and call. */
   interface DunesProbe { events(): { duel: string; abduct: string; rm: boolean; aliens: number }; duel(): boolean; abduct(): boolean; [k: string]: unknown }
   interface Window {

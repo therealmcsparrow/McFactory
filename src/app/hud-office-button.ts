@@ -36,3 +36,15 @@
     else set('Lunch', false, 'Start a lunch break: a food truck parks by the park and folk walk over to queue', false); };
   b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') === 'true' || !window.__office || !window.__office.lunch) return; window.__office.lunch('start'); upd(); });
   setInterval(upd, 250); }
+
+{ // office HUD button: start a rain shower now; it sweeps over the town and the streets dry again (passing-rain.ts)
+  const b = document.getElementById('rain')!;
+  const set = (txt: string, off: boolean, tip: string, busy: boolean) => { if (b.textContent !== txt) b.textContent = txt; b.setAttribute('aria-disabled', off ? 'true' : 'false'); b.dataset.busy = busy ? 'true' : 'false'; b.title = tip;
+    b.setAttribute('aria-label', busy ? 'Rain in progress: ' + txt.replace('…', '') : off ? 'Start a rain shower (' + tip + ')' : 'Start a rain shower'); };
+  const upd = () => { const O = window.__office; if (!O || !O.rain || !document.body.classList.contains('v-office')) return; const r = O.rain();
+    if (!r.on) set('Rain', true, 'Off while your system asks for reduced motion', false);
+    else if (r.st === 'rain') set('Raining…', true, 'A shower is sweeping over the town', true);
+    else if (r.st === 'drying') set('Drying…', true, 'The streets are drying', true);
+    else set('Rain', false, 'Start a rain shower: it sweeps over the town, umbrellas pop open and the streets get wet', false); };
+  b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') === 'true' || !window.__office || !window.__office.rain) return; window.__office.rain('start'); upd(); });
+  setInterval(upd, 250); }
