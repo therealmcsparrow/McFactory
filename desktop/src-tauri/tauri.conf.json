@@ -73,6 +73,7 @@
       "../../dist/factory/shift.js": "web/factory/shift.js",
       "../../dist/factory/state.js": "web/factory/state.js",
       "../../dist/factory/sync.js": "web/factory/sync.js",
+      "../../dist/factory/train.js": "web/factory/train.js",
       "../../dist/factory/types.js": "web/factory/types.js",
       "../../dist/factory/vehicles/agv.js": "web/factory/vehicles/agv.js",
       "../../dist/factory/vehicles/tow-truck.js": "web/factory/vehicles/tow-truck.js",

@@ -33,7 +33,7 @@ const samples = (pts, step = .25) => { const out = []; for (let i = 1; i < pts.l
 
 test('settings: the scenery modules each have a toggle that their module reads', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'settings.ts'), 'utf8');
-  for (const [key, file] of [['shift', 'shift.ts'], ['drone', 'drone.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
+  for (const [key, file] of [['shift', 'shift.ts'], ['drone', 'drone.ts'], ['train', 'train.ts']].filter(([, f]) => fs.existsSync(path.join(__dirname, '..', 'src', 'factory', f)))) {
     assert.ok(new RegExp(`\\['${key}', '`).test(src), `${key} is in the Factory settings group`);
     assert.ok(new RegExp(`${key}: true`).test(src), `${key} defaults to on`);
     assert.ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'factory', file), 'utf8').includes(`'${key}'`), `${file} reads ${key}`);
@@ -94,6 +94,32 @@ test('drone: the sweep stays over its hall, from end to end and back, and the fl
   for (const l of legs) assert.ok(l.y >= D.DRONE_H - 1e-9 || l.park, 'it flies above the roof line (halls are 3.9 high plus the open roof)');
 });
 
+// ── 3. supply train
+const allHallsDist = (x, z) => Math.min(...SLOTS.map((_, m) => hallDist(slot(m), hallD(6), x, z)));
+test('train: the track runs round the site clear of every hall and robot road, and the spur stops short of the roads', async () => {
+  const T = await importDist('factory/train.js'), P = T.trackPath();
+  assert.ok(P.len > 100 && P.pts.length > 100);
+  for (let i = 1; i < P.pts.length; i++) assert.ok(Math.hypot(P.pts[i][0] - P.pts[i - 1][0], P.pts[i][1] - P.pts[i - 1][1]) < .6, 'the track is continuous (no gaps)');
+  assert.deepEqual(P.pts[0].map(Math.round), [-T.LOOP.x, 0].map(Math.round), 'it starts at the home siding on the loop');
+  for (const [x, z] of P.pts) { assert.ok(allHallsDist(x, z) > 1.5, `track point (${x.toFixed(1)}, ${z.toFixed(1)}) is ${allHallsDist(x, z).toFixed(2)} m from a hall`); assert.ok(roadClear(x, z) > 1.5, `track point (${x.toFixed(1)}, ${z.toFixed(1)}) is ${roadClear(x, z).toFixed(2)} m from a road`); }
+  // the whole loop (also the half the train does not drive) keeps clear
+  for (const [x, z] of samples(T.loopPts(), .5)) { assert.ok(allHallsDist(x, z) > 1.5, `loop (${x.toFixed(1)}, ${z.toFixed(1)}) hall`); assert.ok(roadClear(x, z) > 1.5, `loop (${x.toFixed(1)}, ${z.toFixed(1)}) road`); }
+  const end = P.pts[P.pts.length - 1]; assert.ok(Math.abs(end[0]) < 1e-6 && end[1] < -17 && end[1] > -20, 'the spur ends in the back yard, north of the back road');
+  assert.ok(P.pts.filter(p => p[0] > -7 && p[1] > -34.9).every(p => Math.abs(p[0]) < 1e-6), 'the turnout ends square on the spur line (no kink)');
+  assert.ok(Math.abs(P.buffer - P.len) < 1e-6, 'the buffer stop is the end of the path');
+  const a = T.pointAt(P, 0), b = T.pointAt(P, P.len); assert.ok(Math.hypot(a.dx, a.dz) > .99 && Math.hypot(b.dx, b.dz) > .99, 'headings are unit vectors');
+});
+
+test('train: the unloading belt and its posts keep off the robot roads; the train brakes to its stops and the delay is bounded', async () => {
+  const T = await importDist('factory/train.js'), B = T.BELT;
+  for (const [x, z] of B.posts) { assert.ok(roadClear(x, z) > .15, `belt post (${x}, ${z}) stands on a road`); assert.ok(z < -9.5, 'posts stand behind the warehouse back wall'); }
+  assert.ok(B.y1 > 5.3, 'the belt runs over the back wall'); assert.ok(B.z1 > -9.6 && B.z1 <= -8.4);
+  let s = 3, v = 0; for (let i = 0; i < 4000 && !(s === 60 && v === 0); i++) { const o = T.trainStep(s, v, 60, 1 / 30); assert.ok(o.v <= T.VMAX + 1e-9 && o.s <= 60 + 1e-9, 'never over the speed or the stop'); s = o.s; v = o.v; }
+  assert.equal(s, 60); assert.equal(v, 0, 'it comes to rest exactly at the stop');
+  s = 60; v = 0; for (let i = 0; i < 4000 && s > 3; i++) { const o = T.trainStep(s, v, 3, 1 / 30); s = o.s; v = o.v; } assert.equal(s, 3, 'and backs to the other stop');
+  assert.ok(T.trainDelay(0) >= 50 && T.trainDelay(1) <= 180 && T.trainDelay(0) < T.trainDelay(1));
+});
+
 // ── headless smoke: the built scene with two empty halls (one sim per process, so all the scenery smoke checks share it)
 const mkProject = (id, n) => ({ id, name: id, cwd: '', branch: '', color: '#88aaff', tasks: [], lastActivity: n, needsHuman: 0 });
 let simP = null;
@@ -112,7 +138,18 @@ test('shift (scene): a shift runs end to end on a real hall, the workers keep to
   for (const [x, , z] of seen) assert.ok(roadClear(x, z) > .25, `a worker at (${x}, ${z}) stayed off the roads`);
 });
 
-const failEv = (p) => ({ id: 'e1', t: 1, type: 'failed', agentId: 'a', projectId: p, level: 'error', text: '' });
+test('train (scene): a delivery runs home -> spur -> unload -> home, the cars stay on the track, clear of halls and roads', async () => {
+  const { fac } = await withHalls(), tr = fac.train;
+  assert.equal(tr.info().ph, 'home'); assert.ok(tr.now(), 'a delivery starts when asked'); assert.equal(tr.now(), false, 'one train at a time');
+  const phases = new Set(), seen = [];
+  for (let t = 0; t < 400 && tr.info().ph !== 'home'; t += .1) { fac.step(.1); phases.add(tr.info().ph); for (const c of tr.info().cars) seen.push(c); }
+  for (const p of ['in', 'unload', 'out']) assert.ok(phases.has(p), `phase ${p} happened`);
+  assert.equal(tr.info().ph, 'home', 'it is back home'); assert.ok(seen.length > 100);
+  for (const [x, z] of seen) { assert.ok(allHallsDist(x, z) > 1, `car at (${x}, ${z}) near a hall`); assert.ok(roadClear(x, z) > 1, `car at (${x}, ${z}) near a road`); }
+  assert.ok(tr.info().delivered >= 1, 'the cargo went over the belt');
+});
+
+const failEv =(p) => ({ id: 'e1', t: 1, type: 'failed', agentId: 'a', projectId: p, level: 'error', text: '' });
 test('drone (scene): an error event sends it to that hall, it sweeps and leaves; with no error it still picks a hall', async () => {
   const { fac, api } = await withHalls(), dr = fac.drone;
   assert.equal(dr.info().running, false);
