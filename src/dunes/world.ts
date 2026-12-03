@@ -6,10 +6,12 @@ import { clamp } from '../common/math.js';
 import type { SceneCtx } from '../common/types.js';
 import { G, mat, part, invisM } from './models.js';
 import { makeBillboard } from '../common/billboard.js';
-import { heightAt, openAt, pileSpot, PILE, SETTLE_R, PATROL_R, WALKER_R, DUEL_SPOTS, DEPOT_XZ, YARD_XZ, LAND_R, PARK, GARRISON, MAST, BUILDINGS, HALL_R, HALL_H, HALL_OPEN, type Bld } from './terrain.js';
+import { heightAt, openAt, pileSpot, PILE, SETTLE_R, PATROL_R, WALKER_R, DUEL_SPOTS, DEPOT_XZ, YARD_XZ, LAND_R, PARK, GARRISON, MAST, BUILDINGS, BAR_TABLES, TOWN_STREETS, HALL_R, HALL_H, HALL_OPEN, type Bld } from './terrain.js';
 
 const PLASTERS = ['#e8dbc0', '#d6c29d', '#e2cfa8', '#cdb48c'], CLOTH = ['#b8481f', '#2f6d8a', '#d39a2c', '#6d8a3a', '#8a3a6d'];
-/** A town building, front (local +z) toward the town centre. */
+/** A town building's wall height (the roof top is this plus the ledge). */
+const BLD_H = (b: Bld) => b.k === 'cantina' ? 2.6 : b.k === 'bar' ? 2.5 : b.k === 'shop' ? 2.2 : 2 + (b.v % 3) * .3;
+/** A town building, front (local +z) on its street. */
 function building(b: Bld): THREE.Group {
   const g = new THREE.Group(); g.position.set(b.x, 0, b.z); g.rotation.y = b.a;
   const wall = mat(PLASTERS[b.v], { roughness: .95 }), dark = mat('#3e352d'), cloth = mat(CLOTH[(b.v + Math.round(b.w * 3)) % CLOTH.length], { roughness: .9, side: THREE.DoubleSide });
@@ -22,8 +24,27 @@ function building(b: Bld): THREE.Group {
     g.add(part(G.dome, wall, w / 2, w * .42, w / 2, 0, 0, 0));
     g.add(part(G.box, wall, .9, 1.1, .9, 0, .55, w / 2 - .1));
     g.add(part(G.box, dark, .55, .8, .05, 0, .4, w / 2 + .36, false));
+  } else if (b.k === 'bar') {
+    // a bar: a deep low front room, its doorway hung with a bead curtain, a neon sign on the roof and two tables out front
+    const h = BLD_H(b), neon = ['#ff4fd8', '#3ee8ff', '#9dff4a'][b.v % 3];
+    g.add(part(G.box, wall, w, h, d, 0, h / 2, 0));
+    g.add(part(G.box, mat('#6e4a34', { roughness: .8 }), w + .14, .22, d + .14, 0, h + .11, 0)); // dark roof ledge
+    g.add(part(G.box, dark, 1.5, 1.7, .05, 0, .85, d / 2 + .01, false)); // the doorway
+    for (let i = 0; i < 6; i++) g.add(part(G.box, mat(['#c84a2a', '#e8b04a', '#3a7a9a'][i % 3]), .05, 1.5, .02, -.6 + i * .24, .9, d / 2 + .04, false)); // bead strands
+    for (const x of [-w / 2 + .6, w / 2 - .6]) g.add(part(G.box, mat('#ffcf7a', { emissive: '#ffb347', emissiveIntensity: 1.2 }), .5, .45, .05, x, h * .58, d / 2 + .01, false)); // lit windows
+    g.add(part(G.box, mat('#2a2622'), 2.6, .7, .1, 0, h + .62, d / 2 - .3, false)); // the sign's board
+    g.add(part(G.box, mat(neon, { emissive: neon, emissiveIntensity: 2.4 }), 2.3, .12, .04, 0, h + .78, d / 2 - .24, false));
+    g.add(part(G.box, mat(neon, { emissive: neon, emissiveIntensity: 2.4 }), 2.3, .12, .04, 0, h + .46, d / 2 - .24, false));
+    g.add(part(G.sph, mat('#ffe08a', { emissive: '#ffd060', emissiveIntensity: 2.2 }), .16, .16, .16, 0, h + .62, d / 2 - .22, false)); // the sign's lit glass
+    const tm = mat('#7a5a3e'), sm = mat('#4a3a2e');
+    for (const lx of BAR_TABLES(b)) {
+      const z = d / 2 + .95;
+      g.add(part(G.cyl, tm, .42, .06, .42, lx, .72, z)); g.add(part(G.cyl8, tm, .06, .7, .06, lx, .35, z, false));
+      for (const s of [-1, 1]) g.add(part(G.cyl8, sm, .16, .45, .16, lx + s * .62, .23, z, false)); // stools
+      g.add(part(G.cyl8, mat('#e8e0cc'), .05, .18, .05, lx + .1, .84, z, false)); // a glass
+    }
   } else {
-    const h = b.k === 'cantina' ? 2.6 : b.k === 'shop' ? 2.2 : 2 + (b.v % 3) * .3;
+    const h = BLD_H(b);
     g.add(part(G.box, wall, w, h, d, 0, h / 2, 0));
     g.add(part(G.box, mat(PLASTERS[(b.v + 1) % 4], { roughness: .95 }), w + .12, .16, d + .12, 0, h + .08, 0)); // roof ledge
     g.add(part(G.box, dark, b.k === 'cantina' ? 1.3 : .7, b.k === 'cantina' ? 1.5 : 1.1, .05, b.k === 'shop' ? -w / 2 + .6 : 0, b.k === 'cantina' ? .75 : .55, d / 2 + .01, false)); // door
@@ -109,7 +130,16 @@ export function makeWorld(ctx: SceneCtx) {
   // shops, a cantina and fuel tanks; the spaceport bays are port.ts's
   const pl = mat('#e8dbc0', { roughness: .95 }), pl2 = mat('#d6c29d', { roughness: 1 }), steel = mat('#b4ada2', { metalness: .5, roughness: .4 });
   scene.add(part(G.cyl, pl2, SETTLE_R - 1, .12, SETTLE_R - 1, 0, .06, 0, false));
-  scene.add(part(G.cyl, mat('#c4a77e', { roughness: 1 }), 13.2, .14, 13.2, 0, .07, 0, false)); // the plaza
+  scene.add(part(G.cyl, mat('#c4a77e', { roughness: 1 }), TOWN_STREETS.rings[0][0], .14, TOWN_STREETS.rings[0][0], 0, .07, 0, false)); // the plaza
+  { // the streets: packed-earth rings and radial streets, narrower alleys, a shade darker than the town floor
+    const st = mat('#b99b72', { roughness: 1 }), al = mat('#c2a47c', { roughness: 1 });
+    for (const [r0, r1] of TOWN_STREETS.rings) { const rg = new THREE.RingGeometry(r0, r1, 96); rg.rotateX(-Math.PI / 2); const m = new THREE.Mesh(rg, st); m.position.y = .135; m.receiveShadow = true; scene.add(m); }
+    const strip = (a: number, hw: number, r0: number, r1: number, m: THREE.Material) => {
+      const s = part(G.box, m, r1 - r0, .02, hw * 2, Math.cos(a) * (r0 + r1) / 2, .13, Math.sin(a) * (r0 + r1) / 2, false); s.rotation.y = -a; s.receiveShadow = true; scene.add(s);
+    };
+    for (const r of TOWN_STREETS.radial) strip(r.a, r.hw, TOWN_STREETS.rings[0][0], SETTLE_R - 1, st);
+    for (const r of TOWN_STREETS.alleys) strip(r.a, r.hw, r.r0, TOWN_STREETS.rings[2][0], al);
+  }
   { // the hall: a round wall with four doorways, a roof ring open in the middle, a crane beam across the opening
     const wallM = mat('#e3d3b4', { roughness: .9, side: THREE.DoubleSide }), roofM = mat('#cbb48c', { roughness: .85, side: THREE.DoubleSide });
     for (let k = 0; k < 4; k++) {
@@ -142,8 +172,11 @@ export function makeWorld(ctx: SceneCtx) {
   const m4 = new THREE.Matrix4(), white = new THREE.Color('#ffffff');
   for (let i = 0; i < PILE; i++) { const [x, y, z] = pileSpot(i); m4.makeTranslation(YARD.x + x, y + FLOOR, YARD.z + z); pile.setMatrixAt(i, m4); pile.setColorAt(i, white); }
   pile.count = 0; scene.add(pile);
-  // the window total on a billboard to the depot's right as the camera sees it (+x −z), turned to the camera: nothing hangs over the depot
-  const depBoard = makeBillboard(), bd = LAND_R + 9, bxz: [number, number] = [DEPOT_XZ[0] + bd * .72, DEPOT_XZ[1] - bd * .72];
-  depBoard.g.position.set(bxz[0], heightAt(bxz[0], bxz[1]), bxz[1]); depBoard.g.rotation.y = Math.PI / 4; scene.add(depBoard.g); ctx.addPickable(depBoard.board, { kind: 'total', id: 'total' });
+  // the window total on a billboard to the depot's right as the camera sees it (+x −z), turned to the camera, up on the roof of
+  // the bazaar house that stands that way: nothing hangs over the depot and nothing stands in the streets
+  const BA = -Math.PI / 4, top = BUILDINGS.filter(b => b.k !== 'tank' && b.k !== 'dome' && Math.hypot(b.x, b.z) < 19)
+    .reduce((p, b) => { const e = Math.abs(Math.atan2(Math.sin(Math.atan2(b.z, b.x) - BA), Math.cos(Math.atan2(b.z, b.x) - BA))); return e < p[0] ? [e, b] as [number, Bld] : p; }, [9, null as Bld | null] as [number, Bld | null])[1];
+  const depBoard = makeBillboard(6, 2.6, .9), bxz: [number, number] = top ? [top.x, top.z] : [DEPOT_XZ[0] + 14, DEPOT_XZ[1] - 14];
+  depBoard.g.position.set(bxz[0], top ? BLD_H(top) + .16 : heightAt(bxz[0], bxz[1]), bxz[1]); depBoard.g.rotation.y = Math.PI / 4; scene.add(depBoard.g); ctx.addPickable(depBoard.board, { kind: 'total', id: 'total' });
   return { updateSuns, pile, depBoard, ground };
 }

@@ -122,10 +122,44 @@ test('the town: buildings inside it and apart, spots clear, and townsfolk routes
   // the same obstacles as folk.ts: buildings, counters, awning poles, porches, and the landing pads
   const obs = [...T.TOWN_OBS, ...T.PARK.map(([x, z]) => ({ x, z, r: 1 }))], nav = T.makeNav(obs, .45);
   for (const [x, z] of T.TOWN_SPOTS) assert.ok(!obs.some(o => T.inside(o, x, z, .5)), `spot ${x.toFixed(1)},${z.toFixed(1)} is clear`);
-  for (let i = 0; i < T.TOWN_SPOTS.length; i++) for (let j = 0; j < T.TOWN_SPOTS.length; j++) if (i !== j) { // every spot reachable from every other
-    const a = T.TOWN_SPOTS[i], b = T.TOWN_SPOTS[j], p = [a, ...nav.route(a[0], a[1], b[0], b[1])];
+  // every spot reachable from the plaza and back, and a fixed sample of spot pairs (all pairs would take minutes)
+  const hub = T.TOWN_SPOTS.reduce((b, s) => Math.hypot(s[0], s[1]) < Math.hypot(b[0], b[1]) ? s : b, T.TOWN_SPOTS[0]);
+  const pairs = T.TOWN_SPOTS.flatMap(s => [[hub, s], [s, hub]]);
+  for (let k = 0, n = T.TOWN_SPOTS.length; k < 400; k++) pairs.push([T.TOWN_SPOTS[(k * 7919) % n], T.TOWN_SPOTS[(k * 104729 + 13) % n]]);
+  for (const [a, b] of pairs) {
+    if (a === b) continue;
+    const p = [a, ...nav.route(a[0], a[1], b[0], b[1])];
     for (let s = 1; s < p.length; s++) for (const o of obs)
-      assert.ok(!T.segHits(o, p[s - 1][0], p[s - 1][1], p[s][0], p[s][1], .25), `town route ${i} -> ${j} crosses an obstacle`);
+      assert.ok(!T.segHits(o, p[s - 1][0], p[s - 1][1], p[s][0], p[s][1], .25), `town route ${a.slice(0, 2).map(v => v.toFixed(1))} -> ${b.slice(0, 2).map(v => v.toFixed(1))} crosses an obstacle`);
+  }
+});
+
+test('the town: streets lined with rows of houses, bars on the plaza, nothing overlapping', async () => {
+  const T = await load();
+  const S = T.TOWN_STREETS, homes = T.BUILDINGS.filter(b => b.k !== 'tank');
+  assert.ok(homes.length >= 70, `${homes.length} buildings`);
+  assert.ok(T.BUILDINGS.filter(b => b.k === 'bar').length >= 2, 'bars');
+  // a point is on a street: a ring street, a radial street or an alley
+  const ang = (x, z, a) => { const c = Math.cos(a), s = Math.sin(a); return { along: x * c + z * s, off: Math.abs(-x * s + z * c) }; };
+  const onStreet = (x, z) => { const r = Math.hypot(x, z);
+    return S.rings.some(([r0, r1]) => r >= r0 - .2 && r <= r1 + .2) || [...S.radial, ...S.alleys].some(({ a, hw }) => { const q = ang(x, z, a); return q.along > 0 && q.off < hw + .2; }); };
+  for (const b of homes) { // each front door opens on a street
+    const fx = Math.sin(b.a), fz = Math.cos(b.a), o = b.k === 'dome' ? b.w / 2 + .9 : b.d / 2 + .9;
+    assert.ok(onStreet(b.x + fx * o, b.z + fz * o), `${b.k} at ${b.x.toFixed(1)},${b.z.toFixed(1)} fronts a street`);
+  }
+  // terraced: most buildings have a neighbour wall to wall in their row
+  const nb = homes.filter(b => homes.some(c => c !== b && Math.hypot(c.x - b.x, c.z - b.z) < (b.w + c.w) / 2 + .9 && Math.abs(Math.hypot(c.x, c.z) - Math.hypot(b.x, b.z)) < 1.6));
+  assert.ok(nb.length > homes.length * .7, `${nb.length} of ${homes.length} in rows`);
+  // no two buildings overlap: no corner (or centre) of one inside another
+  const corners = b => { if (b.k === 'dome' || b.k === 'tank') return [[b.x, b.z]]; const ux = Math.cos(b.a), uz = -Math.sin(b.a), fx = Math.sin(b.a), fz = Math.cos(b.a);
+    return [[b.x, b.z], ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([i, j]) => [b.x + i * b.w / 2 * .98 * ux + j * b.d / 2 * .98 * fx, b.z + i * b.w / 2 * .98 * uz + j * b.d / 2 * .98 * fz])]; };
+  const shape = b => b.k === 'dome' || b.k === 'tank' ? { x: b.x, z: b.z, r: b.w / 2 } : { x: b.x, z: b.z, ux: Math.cos(b.a), uz: -Math.sin(b.a), hx: b.w / 2, hz: b.d / 2 };
+  for (const b of T.BUILDINGS) for (const c of T.BUILDINGS) if (b !== c && Math.hypot(b.x - c.x, b.z - c.z) < 9)
+    for (const [x, z] of corners(c)) assert.ok(!T.inside(shape(b), x, z), `${c.k} at ${c.x.toFixed(1)},${c.z.toFixed(1)} runs into ${b.k} at ${b.x.toFixed(1)},${b.z.toFixed(1)}`);
+  // nothing on a street, the bays or the garrison
+  for (const b of T.BUILDINGS) {
+    if (b.k === 'tank') continue;
+    for (const [x, z] of corners(b)) { const r = Math.hypot(x, z); assert.ok(!S.rings.some(([r0, r1]) => r > r0 + .05 && r < r1 - .05), `${b.k} at ${b.x.toFixed(1)},${b.z.toFixed(1)} on a ring street`); }
   }
 });
 

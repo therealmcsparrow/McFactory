@@ -10,7 +10,7 @@ export const MAXF = 16, MAXROW = 5, CAP = 8, CAN_TOK = 20000, PILE = 250, PADCAP
 /** Farm-local layout (+z points away from the depot): rows, towers in a row, the pad, the homestead. */
 export const ROW0 = 1.2, ROWDZ = 3.2, TOWDX = 2.2, PADZ = -12, HOMEZ = -5;
 export const FARM_HX = 10, FARM_Z0 = -14, FARM_Z1 = 15.5;
-export const SETTLE_R = 34, PATROL_R = 84, WALKER_R = 134;
+export const SETTLE_R = 40, PATROL_R = 84, WALKER_R = 134;
 
 /** A farm slot: centre, outward unit vector f, farm-local +x unit vector p (world), heading angle. */
 export interface Slot { x: number; z: number; fx: number; fz: number; px: number; pz: number; a: number }
@@ -67,21 +67,35 @@ export function pileN(tokens: number): number { return tokens > 0 ? Math.max(1, 
  * (the yard is the hall's floor) and sleds unload by hovering over the opening. The sleds park on the ring of pads round it. */
 export const DEPOT_XZ: [number, number] = [0, 0], YARD_XZ: [number, number] = [0, 0], LAND_R = 11;
 export const HALL_R = 6.4, HALL_H = 3.4, HALL_OPEN = 3.7;
-/** The garrison hall: on the town edge, facing the gap between two inner farms, so its squads march straight out. */
-const GA = 3.01;
-export const GARRISON = { x: Math.cos(GA) * 29.5, z: Math.sin(GA) * 29.5, a: GA };
-export const GARRISON_DOOR: [number, number] = [Math.cos(GA) * 32, Math.sin(GA) * 32];
-export const GARRISON_OUT: [number, number] = [Math.cos(GA) * 40, Math.sin(GA) * 40];
-/** The spaceport bays: round landing pads in the town, where ships come and go. */
+/** The town's street plan: six radial streets toward the inner farms (between them six sectors), ring streets round the
+ * plaza and through the town, and alleys through the outer blocks in the middle of a sector. Houses stand wall to wall in
+ * rows along the streets, their fronts on the street: the bazaar (shops, bars, the cantina) faces the plaza, back to back
+ * with a row facing the main street; past the main street two more rows back to back, then the outer street and its row. */
+const SECT = (k: number) => k / 6 * Math.PI * 2 + .4, MIDA = (k: number) => SECT(k + .5);
+export const TOWN_STREETS = {
+  /** [inner, outer] radius of each ring street; the first is the plaza's edge, in front of the bazaar */
+  rings: [[12.4, 14.6], [21.6, 25.4], [31, 34]] as [number, number][],
+  radial: Array.from({ length: 6 }, (_, k) => ({ a: SECT(k), hw: 1.7, r0: 0 })),
+  alleys: [0, 2, 4].map(k => ({ a: MIDA(k), hw: .9, r0: 25.4 })),
+};
+/** The garrison hall: on the town's rim in the middle of a sector, facing the gap between two inner farms, so its squads
+ * march straight out. */
+const GA = MIDA(2), GR = 35.4;
+export const GARRISON = { x: Math.cos(GA) * GR, z: Math.sin(GA) * GR, a: GA };
+export const GARRISON_DOOR: [number, number] = [Math.cos(GA) * (GR + 2.7), Math.sin(GA) * (GR + 2.7)];
+export const GARRISON_OUT: [number, number] = [Math.cos(GA) * (SETTLE_R + 5), Math.sin(GA) * (SETTLE_R + 5)];
+/** The spaceport bays: round landing pads out on the outer street, in the middle of the other three sectors. */
 export const PORT_R = 6.5;
-export const PORTS: [number, number][] = [GA + Math.PI, GA + 1.3, GA - 1.3].map(a => [Math.cos(a) * 23, Math.sin(a) * 23]);
+export const PORTS: [number, number][] = [5, 1, 3].map(k => [Math.cos(MIDA(k)) * 32.6, Math.sin(MIDA(k)) * 32.6]);
 /** The radio mast: low enough for sleds to cruise over it. */
 export const MAST: [number, number, number] = [-7.6, 4.4, 6.5];
 
 /** A town building: centre, kind, width (local x) and depth (local z), yaw; its front (local +z) faces the town centre. */
-export interface Bld { x: number; z: number; k: 'house' | 'dome' | 'shop' | 'cantina' | 'tank'; w: number; d: number; a: number; v: number }
+export interface Bld { x: number; z: number; k: 'house' | 'dome' | 'shop' | 'cantina' | 'bar' | 'tank'; w: number; d: number; a: number; v: number }
 const bldObs = (b: Bld): Obs => b.k === 'dome' || b.k === 'tank' ? { x: b.x, z: b.z, r: b.w / 2 } : { x: b.x, z: b.z, ux: Math.cos(b.a), uz: -Math.sin(b.a), hx: b.w / 2, hz: b.d / 2 };
 export const BUILDINGS: Bld[] = [];
+/** A bar's two round tables out front: their local x (world.ts draws them, terrain keeps folk off them). */
+export const BAR_TABLES = (b: Bld) => [-b.w * .3, b.w * .3];
 /** Everything in town that nobody walks through (and the sled pads keep clear of). */
 export const TOWN_OBS: Obs[] = [];
 {
@@ -94,28 +108,59 @@ export const TOWN_OBS: Obs[] = [];
     const r = Math.hypot(px, pz), tx = -pz / r, tz = px / r;
     for (const k of [-1, 1]) { const x = px + tx * k * (PORT_R + 1.9) + px / r * 1.5, z = pz + tz * k * (PORT_R + 1.9) + pz / r * 1.5; add({ x, z, k: 'tank', w: 1.9, d: 1.9, a: 0, v: 0 }); }
   }
-  const streets = Array.from({ length: 6 }, (_, i) => i / 6 * Math.PI * 2 + .4); // open streets toward the inner farms
-  const ROWS: [number, number, Bld['k'][]][] = [[16, 5.4, ['shop', 'shop', 'cantina', 'shop']], [21.2, 5.2, ['shop', 'house', 'dome', 'shop']], [26.3, 5, ['house', 'dome', 'house']], [30.8, 4.9, ['dome', 'house', 'house']]];
-  for (const [r, step, kinds] of ROWS) {
-    const n = Math.floor(Math.PI * 2 * r / step);
-    for (let i = 0; i < n; i++) {
-      const a0 = (i + R() * .3) / n * Math.PI * 2, x = Math.cos(a0) * r, z = Math.sin(a0) * r;
-      const k = kinds[Math.floor(R() * kinds.length)];
-      const w = k === 'cantina' ? 5 : k === 'shop' ? 3 + R() * .6 : k === 'dome' ? 2.4 + R() * 1 : 2.5 + R() * .9, d = k === 'cantina' ? 4 : k === 'shop' ? 2.5 : k === 'dome' ? w : 2.3 + R() * .7;
-      const rc = Math.hypot(w, d) / 2;
-      if (r + rc > SETTLE_R - .4) continue;
-      if (streets.some(sa => { const c = Math.cos(sa), sn = Math.sin(sa), along = x * c + z * sn; return along > 0 && Math.abs(-x * sn + z * c) < rc + 1.7; })) continue;
-      if (TOWN_OBS.some(o => inside(o, x, z, rc + 1.1))) continue;
-      add({ x, z, k, w, d, a: Math.atan2(-x, -z), v: Math.floor(R() * 4) });
+  // the rows: in each band (a ring between two radii) and each sector, buildings wall to wall along the arc, their fronts
+  // on the band's street side (out: the front faces away from the centre), clear of the radial streets, the alleys, the
+  // bays and the garrison; a run is centred in the room it has
+  type Band = { r0: number; r1: number; out: boolean; kinds: Bld['k'][] };
+  const BANDS: Band[] = [
+    { r0: 14.6, r1: 18.4, out: false, kinds: ['shop'] }, // the bazaar; its bars and the cantina are placed below
+    { r0: 18.8, r1: 21.6, out: true, kinds: ['shop', 'house', 'house'] },
+    { r0: 25.4, r1: 28.2, out: false, kinds: ['house', 'house', 'dome', 'shop'] },
+    { r0: 28.6, r1: 31, out: true, kinds: ['house', 'house', 'dome'] },
+    { r0: 34, r1: 37, out: false, kinds: ['house', 'dome', 'house', 'house'] },
+  ];
+  const GAP = .3, gone = (k: Bld['k'], w: number, d: number, x: number, z: number, a: number) => {
+    const ux = Math.cos(a), uz = -Math.sin(a), fx = Math.sin(a), fz = Math.cos(a), pts: [number, number][] = [[x, z]];
+    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if (i || j) pts.push([x + i * w / 2 * ux + j * d / 2 * fx, z + i * w / 2 * uz + j * d / 2 * fz]);
+    void k; return pts.some(([px, pz]) => TOWN_OBS.some(o => inside(o, px, pz, .9)));
+  };
+  const size = (k: Bld['k'], D: number): [number, number] => k === 'cantina' ? [5, D] : k === 'bar' ? [4.4, D] : k === 'dome' ? [Math.min(D, 2.5 + R() * .5), 0]
+    : k === 'shop' ? [3 + R() * .7, D - R() * .5] : [2.6 + R() * 1, D - R() * .7];
+  for (const B of BANDS) for (let s = 0; s < 6; s++) {
+    const rIn = B.r0, D = B.r1 - B.r0, alley = B.r0 >= 24 && TOWN_STREETS.alleys.find(al => Math.abs(al.a - MIDA(s)) < .01);
+    const lo = SECT(s) + Math.asin((1.7 + .15) / rIn), hi = SECT(s + 1) - Math.asin((1.7 + .15) / rIn);
+    const runs: [number, number][] = alley ? [[lo, MIDA(s) - Math.asin((.9 + .1) / rIn)], [MIDA(s) + Math.asin((.9 + .1) / rIn), hi]] : [[lo, hi]];
+    for (const [a0, a1] of runs) {
+      const row: { k: Bld['k']; w: number; d: number; da: number }[] = []; let used = 0;
+      for (let i = 0; ; i++) {
+        let k = B.kinds[Math.floor(R() * B.kinds.length)];
+        if (B.r0 < 15 && i === 1) k = s % 2 === 0 ? 'bar' : s === 3 ? 'cantina' : 'shop'; // three bars and the cantina on the plaza
+        let [w, d] = size(k, D); if (k === 'dome') d = w;
+        const da = 2 * Math.atan(w / 2 / rIn) + GAP / rIn;
+        if (used + da > a1 - a0) break;
+        row.push({ k, w, d, da }); used += da;
+      }
+      let a = a0 + (a1 - a0 - used) / 2;
+      for (const c of row) {
+        const ac = a + c.da / 2; a += c.da;
+        // a straight wall on an arc: its corners reach further out than its middle, so the outer wall's corners sit on r1
+        const f = Math.sqrt(B.r1 * B.r1 - c.w * c.w / 4); if (c.k !== 'dome' && !B.out) c.d = Math.min(c.d, f - B.r0);
+        const rc = c.k === 'dome' ? (B.out ? B.r1 - c.d / 2 : B.r0 + c.d / 2) : B.out ? f - c.d / 2 : B.r0 + c.d / 2, x = Math.cos(ac) * rc, z = Math.sin(ac) * rc;
+        const yaw = B.out ? Math.atan2(x, z) : Math.atan2(-x, -z);
+        if (gone(c.k, c.w, c.d, x, z, yaw)) continue;
+        BUILDINGS.push({ x, z, k: c.k, w: c.w, d: c.d, a: yaw, v: Math.floor(R() * 4) });
+      }
     }
   }
-  // what stands in front of a building (world.ts draws it): shop counters, awning poles, a dome's porch
+  for (const b of BUILDINGS) if (b.k !== 'tank') TOWN_OBS.push(bldObs(b));
+  // what stands in front of a building (world.ts draws it): shop counters, awning poles, a dome's porch, a bar's tables
   for (const b of BUILDINGS) {
     const ux = Math.cos(b.a), uz = -Math.sin(b.a), fx = Math.sin(b.a), fz = Math.cos(b.a);
     const at = (lx: number, lz: number, hx: number, hz: number): Obs => ({ x: b.x + lx * ux + lz * fx, z: b.z + lx * uz + lz * fz, ux, uz, hx, hz });
     if (b.k === 'shop' || b.k === 'cantina') for (const lx of [-b.w * .44, b.w * .44]) TOWN_OBS.push(at(lx, b.d / 2 + 1.1, .06, .06));
     if (b.k === 'shop') TOWN_OBS.push(at(b.w * .12, b.d / 2 + .3, b.w * .55 / 2, .23));
     if (b.k === 'dome') TOWN_OBS.push(at(0, b.w / 2 - .1, .45, .45));
+    if (b.k === 'bar') for (const lx of BAR_TABLES(b)) { const o = at(lx, b.d / 2 + .95, 0, 0); TOWN_OBS.push({ x: o.x, z: o.z, r: .42 }); }
   }
 }
 /** Where townsfolk go: a shop counter or a door, the plaza round the hall, the edge of a bay: [x, z, yaw to face]. */
@@ -207,7 +252,18 @@ export function makeNav(obs: Obs[], m = .7) {
     else for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const lx = sx * (o.hx + m + .15), lz = sz * (o.hz + m + .15); pts.push([o.x + lx * o.ux - lz * o.uz, o.z + lx * o.uz + lz * o.ux]); }
   }
   const nodes = pts.filter(([x, z]) => !obs.some(o => inside(o, x, z, m)));
-  const clear = (ax: number, az: number, bx: number, bz: number, skip?: Set<number>) => !obs.some((o, i) => !(skip && skip.has(i)) && segHits(o, ax, az, bx, bz, m));
+  // each obstacle's bounding circle (plus the margin): a segment that passes outside it can't hit, without the exact test
+  const BR = obs.map(o => ('r' in o ? o.r : Math.hypot(o.hx, o.hz)) + m + 1e-6);
+  const clear = (ax: number, az: number, bx: number, bz: number, skip?: Set<number>) => {
+    const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz;
+    for (let i = 0; i < obs.length; i++) {
+      if (skip && skip.has(i)) continue;
+      const o = obs[i], t = L ? Math.max(0, Math.min(1, ((o.x - ax) * dx + (o.z - az) * dz) / L)) : 0, ex = ax + dx * t - o.x, ez = az + dz * t - o.z;
+      if (ex * ex + ez * ez >= BR[i] * BR[i]) continue;
+      if (segHits(o, ax, az, bx, bz, m)) return false;
+    }
+    return true;
+  };
   const n = nodes.length, adj: number[][] = nodes.map(() => []);
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (clear(nodes[i][0], nodes[i][1], nodes[j][0], nodes[j][1])) { adj[i].push(j); adj[j].push(i); }
   const inObs = (x: number, z: number) => new Set(obs.map((o, i) => inside(o, x, z, m) ? i : -1).filter(i => i >= 0));
