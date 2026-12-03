@@ -54,6 +54,8 @@
       "../../dist/dunes/patrol.js": "web/dunes/patrol.js",
       "../../dist/dunes/plan.js": "web/dunes/plan.js",
       "../../dist/dunes/port.js": "web/dunes/port.js",
+      "../../dist/dunes/sandstorm.js": "web/dunes/sandstorm.js",
+      "../../dist/dunes/scenery-plan.js": "web/dunes/scenery-plan.js",
       "../../dist/dunes/sky.js": "web/dunes/sky.js",
       "../../dist/dunes/stories.js": "web/dunes/stories.js",
       "../../dist/dunes/terrain.js": "web/dunes/terrain.js",

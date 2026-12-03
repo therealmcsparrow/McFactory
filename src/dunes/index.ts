@@ -3,7 +3,7 @@
 // canisters that hover-sleds haul into the depot hall, onto the pile (the window total). Warden squads walk the patrol
 // ring and stand guard by any farm that needs you; dune crawlers plod the outer ring. Scenery on top: townsfolk, ships
 // landing at the town's spaceport, flybys overhead, now and then a blade duel out on the dunes and a saucer lifting an
-// alien out of town.
+// alien out of town, and now and then a sandstorm rolling through.
 import * as THREE from 'three';
 import { clamp } from '../common/math.js';
 import { DS, fmt, costTxt } from '../app/data.js';
@@ -20,6 +20,7 @@ import { makeFolk } from './folk.js';
 import { makeAbduct } from './abduct.js';
 import { makeStories } from './stories.js';
 import { makeGuards } from './guards.js';
+import { makeSandstorm } from './sandstorm.js';
 import { pileN, PILE, SETTLE_R, FARM_HX, FARM_Z0, FARM_Z1, ROW0, ROWDZ, HOMEZ, CAN_TOK, heightAt } from './terrain.js';
 
 export function buildDunes(ctx: SceneCtx): SceneApi {
@@ -41,6 +42,7 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   let storiesOn = fun('stories'), guardsWant = guardsNow();
   try { window.CWFun.on(k => { if (k === 'stories') storiesOn = fun('stories'); else if (k === 'guards') guardsWant = guardsNow(); }); } catch { /* no settings: defaults */ }
   const Stories = makeStories(ctx, () => storiesOn), Guards = makeGuards(ctx, () => guardsWant);
+  const Storm = makeSandstorm(ctx, Folk, () => fun('sandstorm'));
 
   // "+N more" when there are more projects than farm plots
   const moreEl = document.createElement('div'); moreEl.className = 'sign more';
@@ -67,7 +69,7 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
   function frame(dt: number, t: number) {
     W.updateSuns();
     F.frame(dt, t); H.h.frame(dt, t); P.frame(dt, t);
-    Sky.frame(dt); Duel.frame(dt, t); Port.frame(dt, t); Folk.frame(dt); Abd.frame(dt, t); Stories.frame(dt, t); Guards.frame(dt);
+    Sky.frame(dt); Duel.frame(dt, t); Port.frame(dt, t); Folk.frame(dt); Abd.frame(dt, t); Stories.frame(dt, t); Guards.frame(dt); Storm.frame(dt);
     shownPile = reduced ? wantPile : shownPile + (wantPile - shownPile) * Math.min(1, dt * 2);
     W.pile.count = clamp(Math.round(shownPile), 0, PILE);
   }
@@ -104,10 +106,10 @@ export function buildDunes(ctx: SceneCtx): SceneApi {
     stats: () => {
       let pads = 0, rows = 0; for (const f of F.farms.values()) { pads += f.q.length; rows += f.rows.size; }
       return { farms: F.farms.size, rows, towers: F.towers.size, pads, sleds: H.h.sleds.map(s => s.st), canisters: H.h.canisters(), pile: W.pile.count, zoom: camera.zoom, ...P.stats(),
-        ships: Sky.kinds(), duel: Duel.stats(), port: Port.stats(), ...Folk.stats(), ...Abd.stats(), ...Stories.stats(), ...Guards.stats() };
+        ships: Sky.kinds(), duel: Duel.stats(), port: Port.stats(), ...Folk.stats(), ...Abd.stats(), ...Stories.stats(), ...Guards.stats(), ...Storm.stats() };
     },
-    events: () => ({ duel: Duel.stats().duel, abduct: Abd.stats().abduct, rm: reduced, aliens: Folk.aliens() }),
-    duel: () => Duel.force(), abduct: () => Abd.force(),
+    events: () => ({ duel: Duel.stats().duel, abduct: Abd.stats().abduct, storm: Storm.phase(), rm: reduced, aliens: Folk.aliens() }),
+    duel: () => Duel.force(), abduct: () => Abd.force(), storm: () => Storm.force(),
     flyby: (k?: string) => Sky.launch(k as never),
     folkAt: () => Folk.where(),
     /** probes: put n canisters on every farm's pad (a busy hour for the sleds) */

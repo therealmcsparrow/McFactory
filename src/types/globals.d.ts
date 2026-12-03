@@ -17,7 +17,7 @@ declare global {
   interface PatrolState { want: number; out: number; force: boolean; busy: boolean; stop: { phase: string } | null | undefined; [k: string]: unknown }
   interface OfficeProbe { robbery(cmd?: 'start' | 'soon' | 'head' | 'side'): RobberyState; patrol?(cmd?: 'speed'): PatrolState; [k: string]: unknown }
   /** window.__dunes (dunes/index.ts): test probes, plus what the Duel and Abduction buttons read and call. */
-  interface DunesProbe { events(): { duel: string; abduct: string; rm: boolean; aliens: number }; duel(): boolean; abduct(): boolean; [k: string]: unknown }
+  interface DunesProbe { events(): { duel: string; abduct: string; storm: string; rm: boolean; aliens: number }; duel(): boolean; abduct(): boolean; storm(): boolean; [k: string]: unknown }
   interface Window {
     DashSim: DashSim;
     CWFun: FunSettings;
