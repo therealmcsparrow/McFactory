@@ -61,6 +61,23 @@ test('no spot when the straight is too short or off the park', async () => {
   assert.equal(P.pickSpot([[100, 40], [20, 40]]), null, 'not by the park');
 });
 
+// the way the app's road net gives it (taken from a live route): off roundabout E (70, 18.6) on its exit curve, then the
+// street split at node E:o2 (x 61.5) only 4 m east of the stop; the straight lane east of the stop is about 7 m
+const real = [[72.85, 43.1], [71, 27], [74.06, 18.7], [72.49, 15.34], [70.73, 14.57], [68.45, 13.93], [66.71, 14.0], [65.22, 14.97],
+  [64.73, 15.45], [64.47, 15.6], [64.04, 15.75], [63.27, 15.82], [62.59, 15.8], [61.5, 15.75], [39.6, 15.75], [34, 15.75], [22, 17.65]];
+
+test('a spot on the real road: off roundabout E, on a lane split into short pieces', async () => {
+  const P = await load(), s = P.pickSpot(real);
+  assert.ok(s, 'a spot');
+  assert.ok(Math.abs(s.x - 57.4) < .01 && Math.abs(s.z - 15.75) < .05, 'at the mouth on the lane, ' + s.x + ', ' + s.z);
+  assert.ok(real[s.i][0] >= s.x && real[s.i + 1][0] <= s.x, 'i is the segment it stands on');
+});
+
+test('no spot when a roundabout exit comes right up to the stop', async () => {
+  const P = await load();
+  assert.equal(P.pickSpot([[66, 14.9], [60, 15.75], [40, 15.75]]), null);
+});
+
 test('lunch timing and crowd', async () => {
   const P = await load(), seq = [0, .5, .999];
   for (const r of seq) {
